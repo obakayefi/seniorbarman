@@ -66,7 +66,7 @@ export function ShareEventModal({ isOpen, onClose, event }: ShareEventModalProps
 
     const handleWhatsAppShare = () => {
         const text = encodeURIComponent(
-            `🔥 Check out ${eventTitle} on SeniorBarman!\n📍 Venue: ${event.venue || 'TBA'}\n👉 Secure your spot here: ${shareUrl}`
+            `Check out ${eventTitle} on SeniorBarman!\nVenue: ${event.venue || 'TBA'}\nSecure your spot here: ${shareUrl}`
         )
         window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank')
     }
