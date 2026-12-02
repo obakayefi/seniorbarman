@@ -75,7 +75,7 @@ export function ShareEventModal({ isOpen, onClose, event }: ShareEventModalProps
         const text = encodeURIComponent(
             `Get your tickets for ${eventTitle} now on @SeniorBarman! ${shareUrl}`
         )
-        window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank')
+        window.open(`https://x.com/intent/tweet?text=${text}`, '_blank')
     }
 
     return (
