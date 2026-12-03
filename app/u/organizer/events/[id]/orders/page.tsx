@@ -307,6 +307,9 @@ export default function OrganizerEventTicketOrdersPage() {
             <div className="text-2xl sm:text-3xl font-black text-foreground">{summary.totalTicketsSold}</div>
             <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">
               Issued across paid orders
+              {(summary.ungeneratedPaidPassesCount || 0) > 0 && (
+                <span className="text-amber-600 dark:text-amber-400 font-bold"> (+{summary.ungeneratedPaidPassesCount} awaiting generation)</span>
+              )}
             </p>
           </CardContent>
         </Card>

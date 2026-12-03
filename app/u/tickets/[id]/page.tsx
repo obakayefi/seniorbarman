@@ -7,7 +7,7 @@ const TicketDetails = async ({ params }: { params: Promise<{ id: string }> }) =>
     const _params = await params
 
     return (
-        <div className='p-10'>
+        <div className='px-4 py-5 sm:px-6 sm:py-8'>
             <TicketDetailView />
         </div>
     )

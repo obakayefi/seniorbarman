@@ -3,11 +3,16 @@
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Calendar, ClipboardList, MapPin, Shield, Ticket } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { BookRegularEventModal } from "@/components/modals/book-regular-event";
+
+const BookRegularEventModal = dynamic(
+    () => import("@/components/modals/book-regular-event").then((module) => module.BookRegularEventModal),
+    { ssr: false }
+);
 
 interface TicketType {
     name: string;
@@ -37,6 +42,24 @@ interface LandingEventCardProps {
         applicationFee?: number;
         ctaText?: string;
     };
+    onBookEvent?: (event: LandingEventCardProps["event"]) => void;
+}
+
+const countdownListeners = new Set<() => void>();
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
+
+function subscribeToCountdown(listener: () => void) {
+    countdownListeners.add(listener);
+    if (!countdownTimer) {
+        countdownTimer = setInterval(() => countdownListeners.forEach((notify) => notify()), 1000);
+    }
+    return () => {
+        countdownListeners.delete(listener);
+        if (countdownListeners.size === 0 && countdownTimer) {
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+        }
+    };
 }
 
 function useCountdown(targetDate: string) {
@@ -55,8 +78,9 @@ function useCountdown(targetDate: string) {
     const [timeLeft, setTimeLeft] = useState(calculateTimeLeft);
 
     useEffect(() => {
-        const timer = setInterval(() => setTimeLeft(calculateTimeLeft()), 1000);
-        return () => clearInterval(timer);
+        const update = () => setTimeLeft(calculateTimeLeft());
+        update();
+        return subscribeToCountdown(update);
     }, [targetDate]);
 
     return timeLeft;
@@ -73,7 +97,7 @@ function CountdownBox({ value, label }: { value: number; label: string }) {
     );
 }
 
-export default function LandingEventCard({ event }: LandingEventCardProps) {
+export default function LandingEventCard({ event, onBookEvent }: LandingEventCardProps) {
     const countdown = useCountdown(event.date);
     // console.log({ event })
     const router = useRouter();
@@ -294,17 +318,24 @@ export default function LandingEventCard({ event }: LandingEventCardProps) {
 
                             {/* Full-width Primary CTA */}
                             {canSellTickets ? (
-                                <Dialog open={buyOpen} onOpenChange={setBuyOpen}>
-                                    <DialogTrigger asChild>
-                                        <button
-                                            type="button"
-                                            className="w-full text-center bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider py-2.5 rounded-sm transition-all shadow-sm shadow-orange-500/20 cursor-pointer"
-                                        >
-                                            {primaryCtaText}
-                                        </button>
-                                    </DialogTrigger>
-                                    <BookRegularEventModal event={event} />
-                                </Dialog>
+                                onBookEvent ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => onBookEvent(event)}
+                                        className="w-full text-center bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider py-2.5 rounded-sm transition-all shadow-sm shadow-orange-500/20 cursor-pointer"
+                                    >
+                                        {primaryCtaText}
+                                    </button>
+                                ) : (
+                                    <Dialog open={buyOpen} onOpenChange={setBuyOpen}>
+                                        <DialogTrigger asChild>
+                                            <button type="button" className="w-full text-center bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider py-2.5 rounded-sm transition-all shadow-sm shadow-orange-500/20 cursor-pointer">
+                                                {primaryCtaText}
+                                            </button>
+                                        </DialogTrigger>
+                                        <BookRegularEventModal event={event} />
+                                    </Dialog>
+                                )
                             ) : (
                                 <Link
                                     href={primaryCtaHref}

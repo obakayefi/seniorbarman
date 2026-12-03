@@ -1,10 +1,17 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ChevronLeft, ChevronRight, CalendarX2 } from "lucide-react";
 import LandingEventCard from "./LandingEventCard";
 import Link from "next/link";
 import { Spinner } from "@/components/ui/spinner";
+import { Dialog } from "@/components/ui/dialog";
+
+const BookRegularEventModal = dynamic(
+    () => import("@/components/modals/book-regular-event").then((module) => module.BookRegularEventModal),
+    { ssr: false }
+);
 
 interface Event {
     _id: string;
@@ -25,6 +32,7 @@ interface DiscoverEventsSectionProps {
 
 export default function DiscoverEventsSection({ events, isLoading = false }: DiscoverEventsSectionProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
+    const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
     const [canScrollLeft, setCanScrollLeft] = useState(false);
     const [canScrollRight, setCanScrollRight] = useState(true);
 
@@ -42,6 +50,7 @@ export default function DiscoverEventsSection({ events, isLoading = false }: Dis
     };
 
     return (
+        <Dialog open={Boolean(selectedEvent)} onOpenChange={(open) => { if (!open) setSelectedEvent(null); }}>
         <section className="w-full max-w-6xl mx-auto px-4 py-4">
             {/* Section Header */}
             <div className="flex items-center justify-between mb-5">
@@ -107,7 +116,7 @@ export default function DiscoverEventsSection({ events, isLoading = false }: Dis
                             className="flex-shrink-0 w-[280px] sm:w-[300px]"
                             style={{ scrollSnapAlign: "start" }}
                         >
-                            <LandingEventCard event={event} />
+                            <LandingEventCard event={event} onBookEvent={setSelectedEvent} />
                         </div>
                     ))}
                 </div>
@@ -125,5 +134,7 @@ export default function DiscoverEventsSection({ events, isLoading = false }: Dis
                 </div>
             )}
         </section>
+        {selectedEvent && <BookRegularEventModal event={selectedEvent} />}
+        </Dialog>
     );
 }

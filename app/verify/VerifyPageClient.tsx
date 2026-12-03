@@ -51,7 +51,7 @@ export default function VerifyPageClient() {
                 // Only show initial loading on first attempt
                 if (retryCount === 0) setStatus("loading");
 
-                const v = await fetch(`/api/payment/verify?reference=${reference}`).then(r => r.json());
+                const v = await fetch(`/api/payment/verify?reference=${encodeURIComponent(reference)}`).then(r => r.json());
                 const type: PaymentType = v.type || "ticket";
                 setPaymentType(type);
 
@@ -60,9 +60,15 @@ export default function VerifyPageClient() {
 
                     if (type === "ticket") {
                         setTicketGenStatus("generating");
-                        const order = await fetch(`/api/ticket-order?reference=${reference}`).then(r => r.json());
+                        let order: any;
+                        for (let attempt = 0; attempt < 10; attempt++) {
+                            const orderResponse = await fetch(`/api/ticket-order?reference=${encodeURIComponent(reference)}`);
+                            order = await orderResponse.json();
+                            if (!order.processing && orderResponse.ok) break;
+                            if (attempt < 9) await new Promise(resolve => setTimeout(resolve, 1000));
+                        }
 
-                        if (order.error || !order.createdTickets) {
+                        if (order.error || !order.createdTickets?.length) {
                             setErrorMsg(order.error || "Tickets could not be generated.");
                             setTicketGenStatus("failed");
                             return;

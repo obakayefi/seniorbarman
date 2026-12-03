@@ -74,6 +74,45 @@ export async function notifyAdminOfProviderRequest({
     }
 }
 
+export async function notifyAdminOfBooking({ name, email, eventTitle, message }: {
+    name: string;
+    email: string;
+    eventTitle: string;
+    message?: string;
+}) {
+    const recipients = await getAdminNotificationRecipients("notification_email_bookings");
+    if (!recipients.length) {
+        console.error("Booking notification skipped: no notification recipient is configured.");
+        return false;
+    }
+
+    try {
+        const emailHtml = await renderStandardEmail("New event booking request", React.createElement(React.Fragment, null,
+            React.createElement("p", { style: emailStyles.paragraph }, "A new booking request has been recorded."),
+            React.createElement("div", { style: emailStyles.panel },
+                React.createElement("p", { style: emailStyles.paragraph }, React.createElement("strong", null, "Event: "), eventTitle),
+                React.createElement("p", { style: emailStyles.paragraph }, React.createElement("strong", null, "Name: "), name),
+                React.createElement("p", { style: emailStyles.paragraph }, React.createElement("strong", null, "Email: "), email),
+                message ? React.createElement("p", { style: { ...emailStyles.paragraph, marginBottom: 0 } }, React.createElement("strong", null, "Message: "), message) : null
+            )
+        ));
+        const { error } = await resend.emails.send({
+            from: "Senior Barman <notifications@seniorbarman.com>",
+            to: recipients,
+            subject: `New booking request: ${eventTitle}`,
+            html: emailHtml,
+        });
+        if (error) {
+            console.error("Booking notification failed:", error);
+            return false;
+        }
+        return true;
+    } catch (error) {
+        console.error("Booking notification failed:", error);
+        return false;
+    }
+}
+
 export async function notifyUserOfProviderRequestApproval({ userEmail, userName, role }: {
     userEmail: string;
     userName: string;

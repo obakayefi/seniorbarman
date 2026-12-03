@@ -7,6 +7,7 @@ import { AppProvider } from "@/context/AppContext";
 import NativeNavbar from "@/components/ui/navbar";
 import GlobalPageGuard from "@/components/ui/GlobalPageGuard";
 import ConnectivityListener from "@/components/ui/ConnectivityListener";
+import WebVitalsReporter from "@/components/metrics/WebVitalsReporter";
 import { CloudOff } from "lucide-react";
 
 // Force rebuild to pick up new page routes and component changes
@@ -58,6 +59,7 @@ export default function RootLayout({
             <body
                 className={`${gabaritoFonts.variable} antialiased`}
             >
+                <WebVitalsReporter />
                 <ThemeProvider
                     attribute="class"
                     defaultTheme="dark"

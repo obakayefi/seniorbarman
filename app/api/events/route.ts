@@ -10,6 +10,7 @@ import { paginateArray } from "@/lib/pagination";
 import { populateTeamsForEvents } from "@/lib/populateEventTeams";
 
 import Team from "@/models/Team";
+import { recordAuditLog } from "@/lib/audit";
 
 export const dynamic = 'force-dynamic';
 
@@ -282,6 +283,9 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+    const authResult = await requireRole(["admin", "dev"]);
+    if (authResult instanceof Response) return authResult;
+
     const { searchParams } = new URL(req.url);
     const type = searchParams.get("type");
 
@@ -297,7 +301,19 @@ export async function DELETE(req: Request) {
 
     try {
         await connectDB();
+        if (type !== "event" && type !== "sports") {
+            return NextResponse.json({ error: "Invalid event type" }, { status: 400 });
+        }
+
         const result = await Event.deleteMany({ type });
+        await recordAuditLog({
+            actorId: authResult.id,
+            actorRole: authResult.role,
+            action: "bulk_delete_events",
+            targetType: "Event",
+            details: { type, deletedCount: result.deletedCount },
+            req,
+        });
 
         return NextResponse.json(
             {

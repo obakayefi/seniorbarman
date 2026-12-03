@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import {
     Loader2, Ticket, Users, TrendingUp, CheckCircle,
-    ArrowLeft, Edit, Calendar, MapPin, Search, Plus, Download,
+    ArrowLeft, Edit, Calendar, MapPin, Plus, Download,
     ClipboardList, Wallet, Layers, Share2
 } from "lucide-react"
 import api from "@/lib/axios"
@@ -19,6 +19,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ShareEventModal } from '@/components/modals/share-event-modal'
 import { ThreeDLightSwitch } from '@/components/ui/3d-light-switch'
 import { DownloadEventQR } from '@/components/features/download-event-qr'
+import { EventAttendeeList } from '@/components/features/events/EventAttendeeList'
+import { isEventTicketSalesOpen } from '@/lib/eventSalesWindow'
 
 export default function EventDetailPage() {
     const params = useParams()
@@ -26,7 +28,6 @@ export default function EventDetailPage() {
 
     const [data, setData] = useState<any>(null)
     const [loading, setLoading] = useState(true)
-    const [attendeeSearch, setAttendeeSearch] = useState('')
     const [applicants, setApplicants] = useState<any[]>([])
     const [selectedAppForView, setSelectedAppForView] = useState<any>(null)
     const [shareModalOpen, setShareModalOpen] = useState(false)
@@ -37,17 +38,7 @@ export default function EventDetailPage() {
             const res = await api.get(`/admin/events/${id}`)
             if (res.data.success) {
                 setData(res.data)
-                // console.log({ res: res.data })
-                // appStats.applications is now returned by the admin endpoint
-                // so we only fall back to a separate fetch if needed
-                if (res.data.event.requiresApplication && !res.data.appStats?.applications) {
-                    const appRes = await api.get(`/events/${id}/applicants`)
-                    // console.log({ res_within: res.data })
-
-                    setApplicants(appRes.data.applicants || [])
-                } else if (res.data.appStats?.applications) {
-                    setApplicants(res.data.appStats.applications)
-                }
+                setApplicants(res.data.appStats?.applications || [])
             }
         } catch (error) {
             console.error(error)
@@ -134,15 +125,10 @@ export default function EventDetailPage() {
         )
     }
 
-    const { event, stats, tickets, appStats } = data
+    const { event, stats, tickets, attendeeTickets, appStats } = data
+    const activeAttendees = attendeeTickets ?? tickets ?? []
     const totalCombinedRevenue = (stats.totalRevenue || 0) + (appStats?.applicationRevenue || 0)
-    const filteredTickets = tickets.filter((t: any) =>
-        (t.holderName?.toLowerCase().includes(attendeeSearch.toLowerCase())) ||
-        (t.createdBy?.firstName?.toLowerCase().includes(attendeeSearch.toLowerCase())) ||
-        (t.createdBy?.lastName?.toLowerCase().includes(attendeeSearch.toLowerCase())) ||
-        (t.createdBy?.email?.toLowerCase().includes(attendeeSearch.toLowerCase())) ||
-        (t.ticketNumber?.toLowerCase().includes(attendeeSearch.toLowerCase()))
-    )
+    const ticketSalesActive = isEventTicketSalesOpen(event)
 
     return (
         <div className="md:p-10 p-4 sm:p-6 w-full space-y-8 min-h-screen bg-background text-foreground pb-20">
@@ -207,7 +193,7 @@ export default function EventDetailPage() {
                     {/* Action Bar / Controls Panel */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2 pb-1 border-y border-border/60 dark:border-zinc-800/80">
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button 
+                            <Button
                                 onClick={() => setShareModalOpen(true)}
                                 className="bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-sm shadow-sm h-9 uppercase tracking-wider text-xs flex items-center gap-1.5"
                             >
@@ -252,7 +238,7 @@ export default function EventDetailPage() {
                     <div className="bg-card border border-border dark:border-zinc-800 rounded-sm p-5 shadow-sm dark:shadow-black/40 hover:border-orange-500/40 dark:hover:border-zinc-700 transition-all duration-200 group">
                         <div className="flex items-center justify-between">
                             <span className="text-muted-foreground text-xs font-bold uppercase tracking-wider">
-                                Total Tickets Sold
+                                Paid Tickets Sold
                             </span>
                             <div className="w-8 h-8 rounded-xs bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-500 group-hover:scale-110 transition-transform">
                                 <Ticket className="h-4 w-4" />
@@ -260,28 +246,33 @@ export default function EventDetailPage() {
                         </div>
                         <div className="mt-3">
                             <div className="text-3xl text-foreground font-black tracking-tight">{stats.successfulSoldCount ?? stats.totalTickets}</div>
-                            <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">
-                                {stats.totalGeneratedTickets && stats.totalGeneratedTickets !== (stats.successfulSoldCount ?? stats.totalTickets)
-                                    ? `Successful Sales (${stats.totalGeneratedTickets} Pre-Generated)`
-                                    : "Successful Sales"}
-                            </p>
+                            {/* <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">
+                                Confirmed issued paid passes
+                                {(stats.ungeneratedPaidPassesCount || 0) > 0 && (
+                                    <span className="text-amber-600 dark:text-amber-400 font-bold"> (+{stats.ungeneratedPaidPassesCount} awaiting generation)</span>
+                                )}
+                            </p> */}
                         </div>
                     </div>
 
                     <div className="bg-card border border-border dark:border-zinc-800 rounded-sm p-5 shadow-sm dark:shadow-black/40 hover:border-emerald-500/40 dark:hover:border-zinc-700 transition-all duration-200 group">
                         <div className="flex items-center justify-between">
                             <span className="text-muted-foreground text-xs font-bold uppercase tracking-wider">
-                                Ticket Revenue
+                                Total Paid Revenue
                             </span>
                             <div className="w-8 h-8 rounded-xs bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 group-hover:scale-110 transition-transform">
                                 <TrendingUp className="h-4 w-4" />
                             </div>
                         </div>
                         <div className="mt-3">
-                            <div className="text-3xl text-foreground font-black tracking-tight">₦{stats.totalRevenue.toLocaleString()}</div>
-                            <div className="flex items-center justify-between mt-1">
-                                <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">From ticket sales</p>
-                                <Link href={`/u/a/events/${id}/orders`} className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                            <div className="text-3xl text-foreground font-black tracking-tight">{stats.totalRevenueEstimated ? "~" : ""}₦{stats.totalRevenue.toLocaleString()}</div>
+                            <div className="flex items-center justify-between mt-1 gap-2">
+                                {/* <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">
+                                    {(stats.ungeneratedPaidOrdersCount || 0) > 0
+                                        ? `Paid orders (incl. ${stats.ungeneratedPaidOrdersCount} ungenerated)`
+                                        : "From successful paid orders"}
+                                </p> */}
+                                <Link href={`/u/a/events/${id}/orders`} className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline shrink-0">
                                     View Orders &rarr;
                                 </Link>
                             </div>
@@ -299,7 +290,9 @@ export default function EventDetailPage() {
                         </div>
                         <div className="mt-3">
                             <div className="text-3xl text-foreground font-black tracking-tight">{stats.checkedInCount}</div>
-                            <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">Attendees At Venue</p>
+                            <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">
+                                Attendees at venue{(stats.checkedOutCount || 0) > 0 ? ` · ${stats.checkedOutCount} checked out` : ""}
+                            </p>
                         </div>
                     </div>
 
@@ -314,7 +307,9 @@ export default function EventDetailPage() {
                         </div>
                         <div className="mt-3">
                             <div className="text-3xl text-foreground font-black tracking-tight">{stats.checkInRate.toFixed(1)}%</div>
-                            <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">Of total ticket holders</p>
+                            <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">
+                                Of {stats.attendeeCount ?? activeAttendees.length} active ticket holders
+                            </p>
                         </div>
                     </div>
                 </div>
@@ -332,8 +327,12 @@ export default function EventDetailPage() {
                         <div className="space-y-3 pt-1">
                             <div className="flex items-center gap-2">
                                 {Array.isArray(event.ticketTypes) && event.ticketTypes.length > 0 ? (
-                                    <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs px-3 py-1 font-bold rounded-xs">
-                                        🟢 Tickets Selling Active ({event.ticketTypes.length} Tiers)
+                                    <Badge className={ticketSalesActive
+                                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs px-3 py-1 font-bold rounded-xs"
+                                        : "bg-muted text-muted-foreground border border-border text-xs px-3 py-1 font-bold rounded-xs"}>
+                                        {ticketSalesActive
+                                            ? `🟢 Tickets Selling Active (${event.ticketTypes.length} Tiers)`
+                                            : `Ticket Sales Closed (${event.ticketTypes.length} Tiers)`}
                                     </Badge>
                                 ) : event.allowNoTickets ? (
                                     <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-xs px-3 py-1 font-bold rounded-xs">
@@ -404,8 +403,11 @@ export default function EventDetailPage() {
                                 <Ticket className="h-4 w-4 text-emerald-500 group-hover:scale-110 transition-transform" />
                             </div>
                             <div className="mt-3">
-                                <div className="text-3xl text-emerald-600 dark:text-emerald-400 font-black tracking-tight">₦{stats.totalRevenue.toLocaleString()}</div>
-                                <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">{stats.totalTickets} ticket{stats.totalTickets !== 1 ? 's' : ''} sold</p>
+                                <div className="text-3xl text-emerald-600 dark:text-emerald-400 font-black tracking-tight">{stats.totalRevenueEstimated ? "~" : ""}₦{stats.totalRevenue.toLocaleString()}</div>
+                                <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">
+                                    {stats.successfulSoldCount ?? stats.totalTickets} issued paid {(stats.successfulSoldCount ?? stats.totalTickets) === 1 ? 'ticket' : 'tickets'}
+                                    {(stats.ungeneratedPaidPassesCount || 0) > 0 ? ` + ${stats.ungeneratedPaidPassesCount} awaiting generation` : ''}
+                                </p>
                             </div>
                         </div>
 
@@ -444,7 +446,7 @@ export default function EventDetailPage() {
                                 <Layers className="h-4 w-4 text-orange-500 group-hover:scale-110 transition-transform" />
                             </div>
                             <div className="mt-3">
-                                <div className="text-3xl text-foreground font-black tracking-tight">₦{totalCombinedRevenue.toLocaleString()}</div>
+                                <div className="text-3xl text-foreground font-black tracking-tight">{stats.totalRevenueEstimated ? "~" : ""}₦{totalCombinedRevenue.toLocaleString()}</div>
                                 <p className="text-[11px] text-muted-foreground font-medium mt-1 uppercase tracking-wider">Tickets + Application forms</p>
                             </div>
                         </div>
@@ -456,7 +458,7 @@ export default function EventDetailPage() {
                     <div className="bg-card border border-border dark:border-zinc-800 rounded-sm shadow-sm dark:shadow-black/40 overflow-hidden lg:col-span-1 flex flex-col">
                         <div className="p-5 border-b border-border/80 dark:border-zinc-800 bg-muted/20 dark:bg-zinc-900/40">
                             <h3 className="text-foreground text-base font-bold">Sales Breakdown</h3>
-                            <p className="text-muted-foreground text-xs mt-0.5">Per ticket category</p>
+                            <p className="text-muted-foreground text-xs mt-0.5">Issued paid passes per ticket category</p>
                         </div>
                         <div className="p-5 space-y-6 flex-1">
                             {stats.categoryBreakdown.map((cat: any) => (
@@ -466,7 +468,7 @@ export default function EventDetailPage() {
                                         <span className="text-foreground font-black">{cat.count} <span className="text-muted-foreground font-normal text-xs">tickets</span></span>
                                     </div>
                                     <div className="flex justify-between items-center text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-                                        <span>Revenue</span>
+                                        <span>Issued Ticket Value</span>
                                         <span className="font-bold text-foreground">₦{cat.revenue.toLocaleString()}</span>
                                     </div>
                                     <div className="w-full bg-muted dark:bg-zinc-800 h-2 rounded-full overflow-hidden">
@@ -482,82 +484,16 @@ export default function EventDetailPage() {
                                     No sales breakdown data available.
                                 </div>
                             )}
+                            {(stats.ungeneratedPaidPassesCount || 0) > 0 && (
+                                <p className="text-[11px] text-amber-600 dark:text-amber-400 border-t border-border/60 dark:border-zinc-800 pt-3">
+                                    Excludes {stats.ungeneratedPaidPassesCount} paid pass{stats.ungeneratedPaidPassesCount === 1 ? "" : "es"} awaiting generation (₦{(stats.ungeneratedPaidRevenue || 0).toLocaleString()}).
+                                </p>
+                            )}
                         </div>
                     </div>
 
                     {/* Attendee List */}
-                    <div className="bg-card border border-border dark:border-zinc-800 rounded-sm shadow-sm dark:shadow-black/40 overflow-hidden lg:col-span-2 flex flex-col">
-                        <div className="p-5 border-b border-border/80 dark:border-zinc-800 bg-muted/20 dark:bg-zinc-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                            <div>
-                                <h3 className="text-foreground text-base font-bold">Attendee List</h3>
-                                <p className="text-muted-foreground text-xs mt-0.5">Manage individual ticket holders</p>
-                            </div>
-                            <div className="relative w-full sm:w-64">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                <input
-                                    type="text"
-                                    placeholder="Search attendees..."
-                                    value={attendeeSearch}
-                                    onChange={(e) => setAttendeeSearch(e.target.value)}
-                                    className="pl-9 pr-3 py-1.5 bg-background border border-border dark:border-zinc-800 rounded-sm text-sm text-foreground placeholder:text-muted-foreground transition-all focus:border-orange-500 focus:ring-1 focus:ring-orange-500/25 outline-none w-full"
-                                />
-                            </div>
-                        </div>
-                        <div className="p-0 max-h-[500px] overflow-auto flex-1">
-                            <Table>
-                                <TableHeader className="bg-muted/40 dark:bg-zinc-800/40 sticky top-0 z-10 border-b border-border dark:border-zinc-800">
-                                    <TableRow className="border-border dark:border-zinc-800">
-                                        <TableHead className="text-muted-foreground text-[10px] uppercase tracking-widest font-bold">Holder</TableHead>
-                                        <TableHead className="text-muted-foreground text-[10px] uppercase tracking-widest font-bold">Category</TableHead>
-                                        <TableHead className="text-muted-foreground text-[10px] uppercase tracking-widest font-bold">Status</TableHead>
-                                        <TableHead className="text-muted-foreground text-[10px] uppercase tracking-widest font-bold text-right">Reference</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {filteredTickets.map((ticket: any) => (
-                                        <TableRow key={ticket._id} className="border-border/60 dark:border-zinc-800/60 hover:bg-muted/30 dark:hover:bg-zinc-800/40 transition-colors">
-                                            <TableCell>
-                                                <div className="flex flex-col">
-                                                    <span className="text-foreground font-bold text-sm">
-                                                        {ticket.holderName !== 'Guest' ? ticket.holderName : (
-                                                            ticket.createdBy ? `${ticket.createdBy.firstName} ${ticket.createdBy.lastName}` : 'Guest'
-                                                        )}
-                                                    </span>
-                                                    <span className="text-[11px] text-muted-foreground">{ticket.createdBy?.email || 'Walk-in Customer'}</span>
-                                                </div>
-                                            </TableCell>
-                                            <TableCell>
-                                                <Badge variant="secondary" className="bg-muted dark:bg-zinc-800 text-foreground border border-border dark:border-zinc-700 font-bold text-[10px] uppercase tracking-wider rounded-xs">
-                                                    {ticket.stand || "Regular"}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell>
-                                                {ticket.isInside ? (
-                                                    <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] uppercase tracking-wider font-bold rounded-xs">
-                                                        Checked In
-                                                    </Badge>
-                                                ) : (
-                                                    <Badge variant="outline" className="text-muted-foreground border-border dark:border-zinc-700 text-[10px] uppercase tracking-wider font-semibold rounded-xs">
-                                                        Pending
-                                                    </Badge>
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                                                {ticket.ticketNumber.slice(-8)}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                    {filteredTickets.length === 0 && (
-                                        <TableRow>
-                                            <TableCell colSpan={4} className="text-center py-16 text-muted-foreground text-sm italic">
-                                                No attendees found matching your search.
-                                            </TableCell>
-                                        </TableRow>
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-                    </div>
+                    <EventAttendeeList tickets={activeAttendees} />
                 </div>
 
                 {/* Applicants List */}

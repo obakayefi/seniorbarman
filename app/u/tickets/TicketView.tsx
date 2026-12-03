@@ -15,7 +15,6 @@ import { useApp } from "@/context/AppContext";
 const TicketsPageView = () => {
     const [eventsWithTickets, setEventsWithTickets] = useState([])
     const [loading, setLoading] = useState(true)
-    const [ticketSummary, setTicketSummary] = useState([])
     const { user } = useApp()
     const router = useRouter()
     const [viewMode, setViewMode] = useState<'sports' | 'event'>('sports')
@@ -26,7 +25,6 @@ const TicketsPageView = () => {
             const data = await fetch(`/api/tickets?event-number${3141048014}`)
             const json = await data.json()
             setEventsWithTickets(json.tickets)
-            setTicketSummary(json.summary)
             setLoading(false)
         }
 
@@ -86,7 +84,7 @@ const TicketsPageView = () => {
                     <div className='flex flex-col lg:grid grid-cols-2 gap-6 mt-10'>
                         {filteredTickets.map((event: any) => (
                             // <Ticket ticket={ticket} key={ticket._id} />
-                            <EventTicket summary={ticketSummary} key={event._id} event={event} />
+                            <EventTicket key={event._id} event={event} />
                         ))}
                     </div>
                 )}

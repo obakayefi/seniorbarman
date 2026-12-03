@@ -7,6 +7,7 @@ import Event from "@/models/Event";
 import Team from "@/models/Team";
 import TicketOrder from "@/models/TicketOrder";
 import { notifyOrganizerOfPayment } from "@/lib/notifications";
+import { priceTicketBatches } from "@/services/ticketPricing";
 
 export async function GET(req: Request) {
     try {
@@ -25,7 +26,7 @@ export async function GET(req: Request) {
         }
 
         const paystackRes = await axios.get(
-            `https://api.paystack.co/transaction/verify/${reference}`,
+            `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
             {
                 headers: { Authorization: `Bearer ${process.env.PAYSTACK_API_KEY}` }
             }
@@ -37,6 +38,21 @@ export async function GET(req: Request) {
 
         if (paymentType === "event_application" && transaction?.status === "success") {
             await connectDB();
+            const pendingApplication = await EventApplication.findOne({
+                event: metadata.eventId,
+                user: metadata.userId,
+                paymentRef: reference,
+            });
+            if (!pendingApplication) {
+                return NextResponse.json({ error: "No application is associated with this payment" }, { status: 404 });
+            }
+            const applicationEvent = await Event.findById(metadata.eventId).select("applicationFee").lean() as any;
+            const expectedFeeKobo = pendingApplication.expectedAmountKobo
+                ?? Math.round((Number(applicationEvent?.applicationFee) || 0) * 100);
+            if (transaction.currency !== "NGN" || expectedFeeKobo !== Number(transaction.amount)) {
+                return NextResponse.json({ error: "Payment details do not match the application fee" }, { status: 409 });
+            }
+
             Team.init();
             Event.init();
             const application = await EventApplication.findOneAndUpdate(
@@ -44,11 +60,13 @@ export async function GET(req: Request) {
                     event: metadata.eventId,
                     user: metadata.userId,
                     paymentRef: reference,
+                    paymentStatus: { $ne: "paid" },
                 },
                 {
                     paymentStatus: "paid",
                     status: "pending_form",
                     amountPaid: transaction.amount / 100, // store actual Naira amount
+                    expectedAmountKobo: expectedFeeKobo,
                 },
                 { new: true }
             ).populate({
@@ -79,9 +97,33 @@ export async function GET(req: Request) {
 
         if (paymentType === "ticket" && transaction?.status === "success") {
             await connectDB();
-            await TicketOrder.findOneAndUpdate(
-                { reference },
-                { paymentStatus: "success" }
+            const order = await TicketOrder.findOne({ reference });
+            if (!order) {
+                return NextResponse.json({ error: "No ticket order is associated with this payment" }, { status: 404 });
+            }
+            const orderEvent = await Event.findById(order.event).lean() as any;
+            if (!orderEvent) return NextResponse.json({ error: "Ticket event was not found" }, { status: 404 });
+            const expectedAmountKobo = order.amountKobo ?? priceTicketBatches(
+                orderEvent.ticketTypes || [],
+                order.tickets as any[]
+            ).totalKobo;
+            const expectedCurrency = order.currency || "NGN";
+            if (
+                (metadata.eventId && String(order.event) !== String(metadata.eventId)) ||
+                (metadata.userId && String(order.user) !== String(metadata.userId)) ||
+                expectedCurrency !== transaction.currency ||
+                expectedAmountKobo !== Number(transaction.amount)
+            ) {
+                return NextResponse.json({ error: "Payment details do not match the ticket order" }, { status: 409 });
+            }
+
+            await TicketOrder.updateOne(
+                { _id: order._id, paymentStatus: { $ne: "success" } },
+                { $set: {
+                    paymentStatus: "success",
+                    amountKobo: expectedAmountKobo,
+                    currency: expectedCurrency,
+                } }
             );
         }
 
