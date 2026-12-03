@@ -40,6 +40,7 @@ const EventApplicationSchema = new mongoose.Schema(
             default: "unpaid",
         },
         paymentRef: { type: String },
+        expectedAmountKobo: { type: Number, min: 0 },
         // Actual amount paid (in Naira) — recorded at time of payment verification
         amountPaid: { type: Number, default: 0 },
 
