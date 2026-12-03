@@ -25,10 +25,26 @@ const TicketOrderSchema = new Schema({
         type: String,
         require: true,
     },
+    amountKobo: {
+        type: Number,
+        min: 0,
+    },
+    currency: {
+        type: String,
+        default: "NGN",
+    },
     isGenerated: {
         type: Boolean,
         default: false,
         required: true
+    },
+    generationStatus: {
+        type: String,
+        enum: ["pending", "processing", "completed", "failed"],
+        default: "pending",
+    },
+    generationStartedAt: {
+        type: Date,
     }
 }, { timestamps: true })
 
