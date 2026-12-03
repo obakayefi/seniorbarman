@@ -58,9 +58,14 @@ export async function generateTickets(params: GenerateTicketsParams): Promise<Ge
     // Authoritative lookup: fetch the Event definition to get official ticketTypes & combo settings
     const eventDoc = await Event.findById(eventId).lean() as any;
 
-    const batchId = inputBatchId || crypto.randomUUID();
+    const batchId = inputBatchId || paymentReference || crypto.randomUUID();
+    const existingBatchTickets = paymentReference
+        ? await Ticket.find({ batchId }).select("_id").lean()
+        : [];
+    const existingCount = existingBatchTickets.length;
     const createdTicketsPayload: any[] = [];
-    let totalGenerated = 0;
+    let totalGenerated = existingCount;
+    let ticketOrdinal = 0;
 
     const eventIdStr = eventId.toString();
 
@@ -89,13 +94,19 @@ export async function generateTickets(params: GenerateTicketsParams): Promise<Ge
 
             // Inner loop: generate each ticket in the unit (1 for single, comboSize for combo)
             for (let c = 0; c < comboSize; c++) {
+                // Payment batches are stable across retries. If an earlier bulk insert
+                // partially succeeded, continue after the rows already stored.
+                const ordinal = ticketOrdinal++;
+                if (ordinal < existingCount) continue;
                 const ticketId = new mongoose.Types.ObjectId();
                 const checkInToken = crypto.randomBytes(16).toString('hex');
-                const uniqueSuffix = crypto.randomBytes(4).toString('hex').toUpperCase();
+                const uniqueSuffix = paymentReference
+                    ? crypto.createHash("sha256").update(`${batchId}:${ordinal}`).digest("hex").slice(0, 12).toUpperCase()
+                    : crypto.randomBytes(6).toString("hex").toUpperCase();
 
-                // Collision-proof ticket number format using batchId slice + unique random suffix
-                const batchSnippet = batchId.replace(/-/g, '').slice(-6).toUpperCase();
-                const ticketNumber = `${eventIdStr.slice(-4)}-${batchSnippet}-${uniqueSuffix}`;
+                const ticketNumber = paymentReference
+                    ? `${eventIdStr.slice(-4)}-${uniqueSuffix}`
+                    : `${eventIdStr.slice(-4)}-${batchId.replace(/-/g, '').slice(-6).toUpperCase()}-${uniqueSuffix}`;
 
                 createdTicketsPayload.push({
                     _id: ticketId,
@@ -129,11 +140,14 @@ export async function generateTickets(params: GenerateTicketsParams): Promise<Ge
     }
 
     if (createdTicketsPayload.length === 0) {
+        const tickets = paymentReference
+            ? await Ticket.find({ batchId }).populate("event")
+            : [];
         return {
             success: true,
-            tickets: [],
+            tickets,
             batchId,
-            totalGenerated: 0
+            totalGenerated: tickets.length
         };
     }
 
@@ -152,9 +166,9 @@ export async function generateTickets(params: GenerateTicketsParams): Promise<Ge
     }
 
     // Populate event details so response has rich data
-    const populatedTickets = await Ticket.find({
-        _id: { $in: savedTickets.map(t => t._id) }
-    }).populate('event');
+    const populatedTickets = paymentReference
+        ? await Ticket.find({ batchId }).populate("event")
+        : await Ticket.find({ _id: { $in: savedTickets.map(t => t._id) } }).populate("event");
 
     return {
         success: true,
