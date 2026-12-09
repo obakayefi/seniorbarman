@@ -39,7 +39,10 @@ export function isPaidSoldTicket(ticket: any, nonPaidOrderReferences?: Set<strin
  * - any pre-generated wizard/gate-sale ticket that has actually been scanned at the venue.
  */
 export function isAttendeeTicket(ticket: any, nonPaidOrderReferences?: Set<string>): boolean {
-    if (ticket?.payment?.status !== "success") return false;
+    if (ticket?.isVoided) return false;
+    const isGrantOrComplimentary = ['grant', 'complimentary'].includes(ticket?.accessSource)
+        || /^ADMIN-GRANT-/i.test(String(ticket?.payment?.reference || ""));
+    if (ticket?.payment?.status !== "success" && !(isGrantOrComplimentary && ticket?.payment?.status === "not_required")) return false;
     const reference = String(ticket?.payment?.reference || "");
     if (nonPaidOrderReferences?.has(reference)) return false;
     if (!isPreGeneratedTicket(ticket)) return true;
@@ -60,9 +63,9 @@ export type TicketSourceLabel = "Online" | "Free" | "Admin Grant" | "Wizard" | "
 /** Human-readable origin of a ticket for admin/organizer reporting. */
 export function getTicketSourceLabel(ticket: any): TicketSourceLabel {
     const ref = String(ticket?.payment?.reference || "");
-    if (/^ADMIN-GRANT-/i.test(ref)) return "Admin Grant";
-    if (/^FREE-/i.test(ref)) return "Free";
+    if (ticket?.accessSource === 'grant' || /^ADMIN-GRANT-/i.test(ref)) return "Admin Grant";
     if (ticket?.generatedBy === "wizard" || /^TICKET_WIZARD-/i.test(ref)) return "Wizard";
+    if (ticket?.accessSource === 'complimentary' || /^FREE-/i.test(ref)) return "Free";
     if (ticket?.generatedBy === "gate-sale") return "Gate";
     const price = Number(ticket?.ticketType?.price ?? ticket?.price ?? 0);
     if (price === 0) return "Free";
