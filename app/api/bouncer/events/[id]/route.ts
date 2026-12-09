@@ -38,7 +38,7 @@ export async function GET(
         if (!canScan && !canValidate && !canView && !canVoid && !canViewStats && !canEdit && !canManageStaff) {
             return NextResponse.json({ error: "Forbidden: No event view or scan permission" }, { status: 403 });
         }
-        const assignment = await (EventStaff as unknown as IEventStaffStatics).findOne({ user: user.id, event: id, isActive: true }).select("permissions").lean() as any;
+        const assignment = await EventStaff.findOne({ user: user.id, event: id, isActive: true }).select("permissions").lean() as any;
 
         // Populate teams for sports events
         const { populateTeamsForEvents } = await import("@/lib/populateEventTeams");
