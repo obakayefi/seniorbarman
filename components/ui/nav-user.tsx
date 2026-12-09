@@ -33,7 +33,7 @@ export function NavUser() {
               <div className="grid flex-1 text-foreground text-left text-sm leading-tight">
                 <div className="flex items-center gap-1">
                   <span className="truncate font-medium">{user.name}</span>
-                  {((user?.role === 'bouncer') || (user?.role === 'admin') || (user?.role === 'dev') || (user?.role === 'organizer')) ? <span className="truncate text-[10px] p-1 px-2 rounded text-muted-foreground uppercase bg-muted">{user.role}</span> : null}
+                  {((user?.role === 'bouncer') || (user?.role === 'staff') || (user?.role === 'admin') || (user?.role === 'dev') || (user?.role === 'organizer')) ? <span className="truncate text-[10px] p-1 px-2 rounded text-muted-foreground uppercase bg-muted">{user.role}</span> : null}
                 </div>
                 <span className="truncate text-xs text-muted-foreground">{user.email}</span>
               </div>
