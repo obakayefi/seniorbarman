@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { useApp } from '@/context/AppContext'
 import { sitemap } from '@/lib/utils'
 import { useRouter } from 'next/navigation'
-import { CalendarDays, Trophy, TrendingUp, ArrowRight, History } from 'lucide-react'
+import { CalendarDays, TrendingUp, ArrowRight, History, Trophy } from 'lucide-react'
 import api from '@/lib/axios'
 import { Spinner } from '@/components/ui/spinner'
 
@@ -39,14 +39,6 @@ const TeamManagerDashboard = () => {
   }, [user])
 
   const quickLinks = [
-    {
-      title: "Scanner",
-      description: "Scan tickets at the gate",
-      icon: Trophy,
-      url: sitemap.bouncer.scanner,
-      color: "text-emerald-500",
-      bg: "bg-emerald-500/10"
-    },
     {
       title: "Upcoming Events",
       description: "View scheduled matches and events",
