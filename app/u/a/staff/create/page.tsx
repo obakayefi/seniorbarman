@@ -22,7 +22,7 @@ import { toast } from "sonner"
 
 export default function CreateAdmin() {
     const [isLoading, setIsLoading] = useState(false)
-    const [roleType, setRoleType] = useState<'bouncer' | 'admin' | 'organizer'>('bouncer')
+    const [roleType, setRoleType] = useState<'bouncer' | 'staff' | 'admin' | 'organizer'>('bouncer')
     const email = useInput('')
     const firstName = useInput('')
     const lastName = useInput('')
@@ -143,6 +143,7 @@ export default function CreateAdmin() {
                                     </SelectTrigger>
                                     <SelectContent className={'border-border'}>
                                         <SelectItem value="bouncer">Bouncer</SelectItem>
+                                        <SelectItem value="staff">Staff</SelectItem>
                                         <SelectItem value="organizer">Organizer</SelectItem>
                                         <SelectItem value="admin">Admin</SelectItem>
                                     </SelectContent>
