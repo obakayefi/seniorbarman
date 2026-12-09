@@ -85,7 +85,7 @@ export async function GET(req: Request) {
                 if (organizer) {
                     await notifyOrganizerOfPayment({
                         organizerEmail: organizer.email,
-                        organizerName: organizer.firstName || organizer.username,
+                        organizerName: organizer.firstName || (organizer as any).username || organizer.email,
                         organizerId: organizer._id.toString(),
                         eventTitle: event.title || `${event.homeTeam?.name || event.homeTeam} vs ${event.awayTeam?.name || event.awayTeam}` || 'Event',
                         applicantName: `${applicant.firstName} ${applicant.lastName}`,
