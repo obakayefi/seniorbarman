@@ -35,7 +35,7 @@ export async function PATCH(
 
         // Update the request
         request.status = status;
-        request.reviewedBy = authResult.id;
+        request.reviewedBy = authResult.id as unknown as import("mongoose").Types.ObjectId;
         request.reviewNote = reviewNote || "";
         await request.save();
 
