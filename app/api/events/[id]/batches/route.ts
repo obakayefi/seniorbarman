@@ -4,7 +4,7 @@ import Ticket from "@/models/Ticket";
 import { getUserFromCookie } from "@/lib/auth";
 import mongoose from "mongoose";
 
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         await connectDB();
 
