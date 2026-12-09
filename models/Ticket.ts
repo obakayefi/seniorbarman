@@ -43,10 +43,20 @@ const ticketSchema = new Schema({
         authorizationUrl: String,
         status: {
             type: String,
-            enum: ['pending', 'success', 'failed'],
+            enum: ['pending', 'success', 'failed', 'not_required'],
             default: 'pending'
         }
     },
+    accessSource: {
+        type: String,
+        enum: ['purchase', 'grant', 'complimentary'],
+        default: 'purchase',
+        index: true,
+    },
+    isVoided: { type: Boolean, default: false, index: true },
+    voidedAt: { type: Date },
+    voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    voidReason: { type: String },
     isInside: {
         type: Boolean,
         default: false,
@@ -102,7 +112,7 @@ const ticketSchema = new Schema({
     },
     generatedBy: {
         type: String,
-        enum: ['wizard', 'online-sale', 'third-party', 'store-sale', 'gate-sale'],
+    enum: ['wizard', 'online-sale', 'third-party', 'store-sale', 'gate-sale', 'admin-grant'],
         default: 'gate-sale'
     },
     checkInLogs: [CheckInLogSchema]
@@ -146,6 +156,15 @@ ticketSchema.virtual("status").get(function () {
     if (timeSince < 240) return "Checked In";
     return "Checked Out"
 })
+
+// Indexes for common query patterns
+ticketSchema.index({ event: 1, "payment.status": 1 });
+ticketSchema.index({ event: 1, isInside: 1 });
+ticketSchema.index({ createdBy: 1, createdAt: -1 });
+ticketSchema.index({ "payment.reference": 1 });
+ticketSchema.index({ checkInToken: 1 });
+ticketSchema.index({ batchId: 1 });
+ticketSchema.index({ comboGroupId: 1 });
 
 const Ticket = models.Ticket || model('Ticket', ticketSchema)
 
