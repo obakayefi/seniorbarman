@@ -68,7 +68,7 @@ export async function POST(req: Request) {
         }
 
         // Determine ticket owner
-        let ticketOwnerId = (user.id || user._id).toString();
+        let ticketOwnerId = user.id.toString();
         if (targetUserId && (user.role === 'admin' || user.role === 'dev')) {
             ticketOwnerId = targetUserId.toString();
         }
