@@ -12,13 +12,13 @@ import { connectDB } from '@/lib/mongodb';
 import { EmailLayout, emailStyles } from '@/components/emails/EmailLayout';
 
 async function renderStandardEmail(title: string, children: React.ReactNode) {
-    return render(React.createElement(EmailLayout, { title }, children));
+    return render(React.createElement(EmailLayout, { title, children }));
 }
 
 async function getAdminNotificationRecipients(key: string) {
     try {
         await connectDB();
-        const setting = await Setting.findOne({ key }).lean();
+        const setting = await Setting.findOne({ key }).lean() as { value: string } | null;
         const configured = typeof setting?.value === 'string' ? setting.value : '';
         const addresses = configured.split(/[;,\n]/).map((email: string) => email.trim()).filter(Boolean);
         if (addresses.length) return addresses;
