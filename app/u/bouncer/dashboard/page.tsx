@@ -2,73 +2,72 @@
 import React, { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/ui/page-header'
 import { useApp } from '@/context/AppContext'
-import { sitemap } from '@/lib/utils'
 import { useRouter } from 'next/navigation'
 import { 
-    QrCode, 
-    UserCheck, 
-    UserMinus, 
-    TrendingUp, 
     ShieldCheck, 
-    ChevronRight,
-    Loader2
+    Loader2,
+    Calendar,
+    MapPin,
+    ScanQrCode,
+    ArrowLeft
 } from 'lucide-react'
-import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import api from '@/lib/axios'
+import { format } from 'date-fns'
+
+interface AssignedEvent {
+    _id: string
+    title: string
+    date: string
+    venue: string
+    type: 'event' | 'sports'
+    isEnded: boolean
+    isArchived: boolean
+    homeTeam?: { name: string }
+    awayTeam?: { name: string }
+}
 
 const BouncerDashboard = () => {
     const { user } = useApp()
     const router = useRouter()
-    const [stats, setStats] = useState({ scansToday: 0, entriesToday: 0, exitsToday: 0, totalScans: 0 })
+    const [assignedEvents, setAssignedEvents] = useState<AssignedEvent[]>([])
     const [isLoading, setIsLoading] = useState(true)
 
     useEffect(() => {
-        const fetchStats = async () => {
+        const fetchData = async () => {
             try {
-                const res = await fetch('/api/bouncer/stats')
-                const data = await res.json()
-                if (data.success) {
-                    setStats(data.stats)
+                const eventsRes = await api.get('/staff/events')
+                
+                if (eventsRes.data.success) {
+                    // Filter to only bouncer role events that are active
+                    const bouncerEvents = eventsRes.data.bouncerEvents || []
+                    setAssignedEvents(bouncerEvents.map((a: any) => a.event))
                 }
             } catch (error) {
-                console.error("Error fetching bouncer stats", error)
+                console.error("Error fetching bouncer data", error)
             } finally {
                 setIsLoading(false)
             }
         }
-        fetchStats()
+        fetchData()
     }, [])
 
-    const statCards = [
-        {
-            title: "Scans Today",
-            value: stats.scansToday,
-            icon: QrCode,
-            color: "text-orange-500",
-            bg: "bg-orange-500/10",
-        },
-        {
-            title: "Check-ins",
-            value: stats.entriesToday,
-            icon: UserCheck,
-            color: "text-green-500",
-            bg: "bg-green-500/10",
-        },
-        {
-            title: "Check-outs",
-            value: stats.exitsToday,
-            icon: UserMinus,
-            color: "text-blue-500",
-            bg: "bg-blue-500/10",
-        },
-        {
-            title: "Life-time",
-            value: stats.totalScans,
-            icon: TrendingUp,
-            color: "text-violet-500",
-            bg: "bg-violet-500/10",
+    const formatDate = (dateStr: string) => {
+        return format(new Date(dateStr), 'EEE, MMM dd, yyyy, h:mm a')
+    }
+
+    const getEventTitle = (event: AssignedEvent) => {
+        if (event.type === 'sports' && event.homeTeam && event.awayTeam) {
+            return `${event.homeTeam.name} vs ${event.awayTeam.name}`
         }
-    ]
+        return event.title
+    }
+
+    const navigateToEventView = (eventId: string) => {
+        router.push(`/u/bouncer/events/${eventId}`)
+    }
 
     return (
         <div className='md:p-10 p-6 w-full space-y-10 min-h-screen bg-black'>
@@ -81,57 +80,105 @@ const BouncerDashboard = () => {
                 </div>
             </PageHeader>
 
-            {/* Main Action Area */}
-            <div className="max-w-4xl mx-auto">
-                <div className="relative group overflow-hidden rounded-[2.5rem] border border-orange-500/20 shadow-[0_0_50px_-12px_rgba(249,115,22,0.2)]">
-                    <div className="absolute inset-0 bg-gradient-to-br from-orange-500/20 via-transparent to-orange-500/5 group-hover:opacity-100 transition-opacity duration-700 opacity-50" />
-                    <div className="relative p-8 md:p-12 flex flex-col md:flex-row items-center justify-between gap-8 bg-zinc-900/40 backdrop-blur-3xl">
-                        <div className="space-y-4 text-center md:text-left">
-                            <h2 className="text-3xl md:text-5xl font-black text-white tracking-tighter uppercase italic">
-                                Ready to <span className="text-orange-500">Secure</span> the Gate?
-                            </h2>
-                            <p className="text-zinc-500 text-sm md:text-base font-medium max-w-md">
-                                Launch the high-speed scanner to verify tickets, manage entry flows, and track attendance in real-time.
-                            </p>
+            {/* Assigned Events */}
+            <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                        <div className="h-px flex-1 bg-zinc-800" />
+                        <h3 className="text-[10px] font-black text-zinc-600 uppercase tracking-[0.3em]">Your Events</h3>
+                        <div className="h-px flex-1 bg-zinc-800" />
+                    </div>
+                    <Badge variant="outline" className="text-xs">
+                        {assignedEvents.length} Assigned
+                    </Badge>
+                </div>
+
+                {isLoading ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {[1, 2, 3].map(i => (
+                            <Card key={i} className="bg-zinc-900/40 border-white/5 animate-pulse">
+                                <CardContent className="p-6">
+                                    <div className="h-4 bg-zinc-800 rounded w-3/4 mb-4" />
+                                    <div className="h-3 bg-zinc-800 rounded w-1/2 mb-2" />
+                                    <div className="h-3 bg-zinc-800 rounded w-1/3" />
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </div>
+                ) : assignedEvents.length === 0 ? (
+                    <div className="text-center py-20">
+                        <div className="w-24 h-24 mx-auto mb-6 bg-zinc-900/40 border border-white/5 rounded-full flex items-center justify-center">
+                            <ShieldCheck size={32} className="text-zinc-600" />
                         </div>
+                        <h3 className="text-xl font-bold text-zinc-400 mb-2">No Events Assigned</h3>
+                        <p className="text-zinc-600 max-w-md mx-auto mb-6">
+                            You haven't been assigned to any events yet. Contact the event organizer to request access.
+                        </p>
                         <Button 
-                            onClick={() => router.push(sitemap.bouncer.scanner)}
-                            className="h-20 px-10 bg-orange-500 hover:bg-white text-white hover:text-black font-black text-xl rounded-2xl transition-all duration-500 group active:scale-95 shadow-[0_20px_40px_rgba(249,115,22,0.3)] hover:shadow-[0_20px_40px_rgba(255,255,255,0.2)]"
+                            variant="outline" 
+                            onClick={() => router.push('/u/my-events')}
+                            className="bg-zinc-800 border-white/10"
                         >
-                            <QrCode size={32} className="mr-4 group-hover:rotate-12 transition-transform duration-500" />
-                            OPEN SCANNER
-                            <ChevronRight size={28} className="ml-2 group-hover:translate-x-2 transition-transform duration-500" />
+                            <ScanQrCode size={18} className="mr-2" />
+                            OPEN MY EVENTS
                         </Button>
                     </div>
-                </div>
-            </div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {assignedEvents.map(event => {
+                            const isPast = new Date(event.date) < new Date()
+                            const isEnded = event.isEnded || event.isArchived
 
-            {/* Personal Stats */}
-            <div className="space-y-6">
-                <div className="flex items-center gap-4">
-                    <div className="h-px flex-1 bg-zinc-800" />
-                    <h3 className="text-[10px] font-black text-zinc-600 uppercase tracking-[0.3em]">Performance Overview</h3>
-                    <div className="h-px flex-1 bg-zinc-800" />
-                </div>
+                            return (
+                                <Card 
+                                    key={event._id} 
+                                    className={`bg-zinc-900/40 backdrop-blur-xl border border-white/5 p-6 rounded-3xl shadow-xl transition-all duration-300 hover:border-white/10 ${isEnded ? 'opacity-50' : ''}`}
+                                >
+                                    <div className="space-y-4">
+                                        <div className="flex items-start gap-4">
+                                            <div className="w-14 h-14 rounded-2xl bg-orange-500/20 text-orange-500 flex items-center justify-center shrink-0">
+                                                <ShieldCheck size={24} />
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <h3 className="text-lg font-bold text-white truncate">{getEventTitle(event)}</h3>
+                                                <p className="text-zinc-500 text-sm capitalize">{event.type}</p>
+                                            </div>
+                                        </div>
+                                        
+                                        <div className="flex flex-wrap gap-3 text-zinc-400 text-sm">
+                                            <div className="flex items-center gap-1">
+                                                <Calendar size={14} />
+                                                <span>{formatDate(event.date)}</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                                <MapPin size={14} />
+                                                <span>{event.venue}</span>
+                                            </div>
+                                        </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-                    {statCards.map((card) => (
-                        <div 
-                            key={card.title}
-                            className="bg-zinc-900/40 backdrop-blur-xl border border-white/5 p-6 rounded-3xl shadow-xl transition-all duration-300 hover:border-white/10"
-                        >
-                            <div className={`w-12 h-12 rounded-2xl ${card.bg} flex items-center justify-center mb-6`}>
-                                <card.icon className={card.color} size={24} />
-                            </div>
-                            <div className="space-y-1">
-                                <h4 className="text-zinc-500 text-[10px] font-black uppercase tracking-widest">{card.title}</h4>
-                                <h3 className="text-3xl font-black text-white">
-                                    {isLoading ? <Loader2 className="animate-spin text-zinc-700" size={24} /> : card.value}
-                                </h3>
-                            </div>
-                        </div>
-                    ))}
-                </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <Badge variant={isEnded ? 'destructive' : 'outline'} className="text-xs">
+                                                {isEnded ? 'Ended' : isPast ? 'Past' : 'Upcoming'}
+                                            </Badge>
+                                        </div>
+
+                                        <Button
+                                            variant={isEnded ? 'outline' : 'default'}
+                                            disabled={isEnded}
+                                            onClick={() => navigateToEventView(event._id)}
+                                            className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl h-12"
+                                        >
+                                            <div className="flex items-center justify-center gap-2">
+                                                <ScanQrCode size={18} />
+                                                <span>VIEW EVENT</span>
+                                            </div>
+                                        </Button>
+                                    </div>
+                                </Card>
+                            )
+                        })}
+                    </div>
+                )}
             </div>
 
             {/* Quick Tips */}
@@ -142,7 +189,7 @@ const BouncerDashboard = () => {
                 <div className="space-y-1">
                     <h4 className="text-white font-bold text-sm uppercase tracking-tight">Security Protocol</h4>
                     <p className="text-zinc-500 text-xs leading-relaxed">
-                        Always select the correct event in the scanner menu before starting. Ensure adequate lighting for the QR codes to minimize scan latency. For manual checks, use the approval modal that appears after a scan.
+                        Click "VIEW EVENT" on any assigned event to see details and open the scanner. Ensure adequate lighting for QR codes to minimize scan latency. For manual checks, use the approval modal that appears after a scan.
                     </p>
                 </div>
             </div>
