@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { Gabarito } from "next/font/google";
 import "./globals.css";
-import Footer from "@/components/ui/Footer";
 import { Toaster } from "sonner";
 import { AppProvider } from "@/context/AppContext";
-import NativeNavbar from "@/components/ui/navbar";
+import PublicSiteChrome from "@/components/ui/PublicSiteChrome";
 import GlobalPageGuard from "@/components/ui/GlobalPageGuard";
 import ConnectivityListener from "@/components/ui/ConnectivityListener";
 import WebVitalsReporter from "@/components/metrics/WebVitalsReporter";
@@ -45,8 +44,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 import { ThemeProvider } from "@/components/theme-provider";
-
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 
 export default function RootLayout({
     children,
@@ -100,13 +97,7 @@ export default function RootLayout({
                         </div>
                     ) : (
                         <AppProvider>
-                            <NativeNavbar />
-                            <div className="min-h-screen flex flex-col w-full bg-background text-foreground transition-colors">
-                                <div className="flex-1 w-full">
-                                    {children}
-                                </div>
-                                <Footer />
-                            </div>
+                            <PublicSiteChrome>{children}</PublicSiteChrome>
                             <Toaster />
                         </AppProvider>
                     )}

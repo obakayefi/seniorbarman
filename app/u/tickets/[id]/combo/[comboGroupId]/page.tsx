@@ -3,7 +3,6 @@ import React, { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import api from "@/lib/axios";
 import { useQRCode } from "next-qrcode";
-import { toPng } from "html-to-image";
 import { toast } from "sonner";
 import Image from "next/image";
 import Link from "next/link";
