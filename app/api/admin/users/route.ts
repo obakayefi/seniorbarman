@@ -7,6 +7,8 @@ import bcrypt from "bcryptjs";
 import { recordAuditLog } from "@/lib/audit";
 import { HunchoRoleChecker } from "@/lib/helpers";
 import { ROLE_GROUPS } from "@/lib/roles";
+import Event from "@/models/Event";
+import { canManageEventPersonnel } from "@/lib/scannerAccess";
 
 // POST: Admin creates or looks up a user by email
 export async function POST(req: Request) {
@@ -96,32 +98,70 @@ export async function POST(req: Request) {
     }
 }
 
-// GET: Search users by email (for autocomplete/lookup)
+// GET: Search users by email (for autocomplete/lookup) or list all with pagination
 export async function GET(req: Request) {
     try {
         await connectDB();
 
         const user = await getUserFromCookie();
-        const canAccessResource = user && ROLE_GROUPS.CAN_CREATE_EVENT.includes(user.role as any);
-
-        if (!canAccessResource) {
+        if (!user) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
         const { searchParams } = new URL(req.url);
-        const email = searchParams.get("email");
-
-        if (!email || email.length < 3) {
-            return NextResponse.json({ success: true, users: [] });
+        const eventId = searchParams.get("eventId");
+        if (eventId) {
+            const event = await Event.findById(eventId).lean() as any;
+            if (!event) return NextResponse.json({ error: "Event not found" }, { status: 404 });
+            if (!await canManageEventPersonnel(user, event)) {
+                return NextResponse.json({ error: "You do not have permission to manage personnel for this event" }, { status: 403 });
+            }
+        } else if (!ROLE_GROUPS.CAN_CREATE_EVENT.includes(user.role as any)) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        const users = await User.find({
-            email: { $regex: email.trim(), $options: "i" }
-        })
-            .select("_id firstName lastName email")
-            .limit(5);
+        const search = searchParams.get("email") || searchParams.get("q") || "";
+        const query = search.trim();
 
-        return NextResponse.json({ success: true, users });
+        // If it's a search query (autocomplete), use existing behavior
+        if (query && query.length >= 3) {
+            const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const users = await User.find({
+                email: { $regex: escapedQuery, $options: "i" },
+            })
+                .select("_id firstName lastName email role")
+                .sort({ email: 1 })
+                .limit(10)
+                .lean();
+
+            return NextResponse.json({ success: true, users });
+        }
+
+        // Otherwise, return paginated list of all users
+        const page = parseInt(searchParams.get("page") || "1");
+        const limit = parseInt(searchParams.get("limit") || "20");
+        const skip = (page - 1) * limit;
+
+        const [users, total] = await Promise.all([
+            User.find({})
+                .select("_id firstName lastName email role createdAt")
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            User.countDocuments({})
+        ]);
+
+        return NextResponse.json({
+            success: true,
+            users,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.ceil(total / limit)
+            }
+        });
 
     } catch (error: any) {
         console.error("Admin user search error:", error);
