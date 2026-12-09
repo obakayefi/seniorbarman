@@ -9,18 +9,19 @@ import { Loader2, Download, Ticket, ArrowLeft, CheckCircle } from "lucide-react"
 import api from "@/lib/axios"
 import Link from 'next/link'
 import JSZip from 'jszip'
-import { toPng } from 'html-to-image'
 import { saveAs } from 'file-saver'
 import TicketZipRenderer from '@/components/features/admin/TicketZipRenderer'
 import QRCode from 'qrcode'
+import { getTeamName } from "@/lib/utils"
+import { EventData, TicketData } from "@/types/event"
 
 export default function TicketsForSalePage() {
     const params = useParams()
     const router = useRouter()
     const id = params.id as string
 
-    const [event, setEvent] = useState<any>(null)
-    const [allTickets, setAllTickets] = useState<any[]>([])
+    const [event, setEvent] = useState<EventData | null>(null)
+    const [allTickets, setAllTickets] = useState<TicketData[]>([])
     const [loading, setLoading] = useState(true)
 
     const [isGenerating, setIsGenerating] = useState(false)
@@ -104,6 +105,7 @@ export default function TicketsForSalePage() {
             const templates: Record<string, HTMLImageElement> = {}
             
             setZipStatus("Capturing design templates...")
+            const { toPng } = await import('html-to-image')
             for (const stand of uniqueStands) {
                 const node = document.getElementById(`template-node-${stand}`)
                 if (node) {
@@ -198,7 +200,7 @@ export default function TicketsForSalePage() {
 
             setZipStatus("Packaging ZIP file...")
             const dateAbbr = event?.date ? new Date(event.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }).replace(' ', '-') : 'TBA'
-            const eventName = (event?.title || `${event?.homeTeam}_vs_${event?.awayTeam}`).replace(/\s+/g, '_')
+            const eventName = (event?.title || `${getTeamName(event?.homeTeam)}_vs_${getTeamName(event?.awayTeam)}`).replace(/\s+/g, '_')
             const zipFileName = `Tickets_Sale_${eventName}_${dateAbbr}.zip`
             const content = await zip.generateAsync({ type: 'blob' })
             saveAs(content, zipFileName)
@@ -239,7 +241,7 @@ export default function TicketsForSalePage() {
                             Tickets For Sale
                         </h1>
                         <p className="text-muted-foreground mt-2">
-                            Manage and reprint bulk tickets for <strong className="text-foreground">{event?.title || event?.homeTeam}</strong>.
+                            Manage and reprint bulk tickets for <strong className="text-foreground">{event?.title || getTeamName(event?.homeTeam)}</strong>.
                         </p>
                     </div>
                 </div>
@@ -373,7 +375,7 @@ export default function TicketsForSalePage() {
                             <div className="scale-[0.50] origin-top absolute top-6 bg-white w-[210mm] h-[297mm] shadow-[0_0_50px_rgba(0,0,0,0.5)] shrink-0">
                                 <div className="absolute top-[18.5mm] left-[5mm] right-[5mm] grid grid-cols-2">
                                     {allTickets.slice(0, 8).map(ticket => (
-                                        <div key={ticket._id} className="w-[100mm] h-[65mm] border-[0.5pt] border-zinc-200 overflow-hidden">
+                                        <div key={String(ticket._id)} className="w-[100mm] h-[65mm] border-[0.5pt] border-zinc-200 overflow-hidden">
                                             <TicketZipRenderer ticket={ticket} templateMode={false} />
                                         </div>
                                     ))}

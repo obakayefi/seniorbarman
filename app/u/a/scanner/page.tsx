@@ -1,131 +1,54 @@
 "use client"
-import React, { useEffect, useState } from 'react'
-import { useQRCode } from 'next-qrcode'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Switch } from "@/components/ui/switch"
-import { MdReport, MdSecurity, MdStadium } from "react-icons/md";
-import NButton from '@/components/native/NButton';
-import { Scanner } from '@yudiel/react-qr-scanner';
+import { MdReport } from "react-icons/md";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { fetchEventStats, getUpcomingEvents } from "@/services/actions";
+import { fetchEventStats } from "@/services/actions";
 import { Spinner } from "@/components/ui/spinner";
 import api from '@/lib/axios';
 import { IEventStats, TicketSummary } from "@/types/data";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useApp } from '@/context/AppContext';
 import { ROLES } from '@/lib/roles';
-import { Delete, History, Power, QrCode, ShieldCheck, ShieldCheckIcon, Ticket, UserCheck, UserMinus, Users } from 'lucide-react';
+import { History, Power, QrCode, ShieldCheck, Ticket, UserCheck, UserMinus, Users, UserX, ScanLine } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { TbSoccerField } from 'react-icons/tb';
-import { toast } from 'sonner';
-import { extractTicketStatus } from '@/lib/utils';
+import { extractTicketStatus, getTeamName } from '@/lib/utils';
+import type { TicketOperationType } from '@/types/scanner';
+import { NoiseBackground } from '@/components/ui/noise-background';
 
 const TicketScanner = dynamic(() => import('@/components/widgets/TicketScanner'), {
     ssr: false,
     loading: () => (
-        <div className="flex flex-col items-center justify-center p-8 bg-zinc-900 rounded-lg text-zinc-400">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-border bg-card p-8 text-muted-foreground">
             <Spinner className="text-orange-500 mb-2" />
             <p className="text-xs">Loading Scanner Module...</p>
         </div>
     )
 });
-
-// ... (PreCheckInActions, PostCheckInActions etc)
-
-
-type PreCheckInActionsProps = {
-    loading: boolean;
-    handleCheckingUserIn: () => void;
-    eventMismatch: boolean;
-}
-
-export const PreCheckInActions = ({ loading, handleCheckingUserIn, eventMismatch, handleBlockingTicket }: PreCheckInActionsProps & { handleBlockingTicket: () => void }) => {
-    if (eventMismatch) return null
-
-    return (
-        <section className='border-t-1 flex justify-between gap-2 border-zinc-800 pt-4'>
-            <NButton
-                loading={loading}
-                disabled={loading}
-                onClick={handleCheckingUserIn}
-                icon={<ShieldCheckIcon />}
-                className='cursor-pointer font-light active:translate-x-2 border-2 border-transparent duration-50 bg-orange-500 flex-1'>
-            </NButton>
-
-            <NButton
-                loading={loading}
-                disabled={loading}
-                onClick={handleBlockingTicket}
-                icon={<Delete />}
-                className='cursor-pointer font-light active:translate-x-2 border-2 border-transparent duration-50 bg-red-500/20 text-red-500 flex-1'>
-                Void
-            </NButton>
-        </section>
-    )
-}
-
-
-type PostCheckInActionsProps = {
-    loading: boolean;
-    handleBlockingTicket: () => void;
-    handleCheckingUserOut: () => void;
-    eventMismatch: boolean;
-}
-
-export const PostCheckInActions = ({
-    loading,
-    eventMismatch,
-    handleCheckingUserOut,
-    handleBlockingTicket
-}: PostCheckInActionsProps) => {
-
-    if (eventMismatch) return null
-
-    return (
-        <section className='border-t-1 flex justify-between gap-2 border-zinc-800 pt-4'>
-            <NButton
-                loading={loading}
-                disabled={loading}
-                onClick={handleCheckingUserOut}
-                icon={<ShieldCheckIcon />}
-                className='cursor-pointer font-light active:translate-x-2 border-2 border-transparent duration-50 bg-orange-500 flex-1'>
-                Check Out
-            </NButton>
-
-            <NButton
-                loading={loading}
-                disabled={loading}
-                onClick={handleBlockingTicket}
-                icon={<Delete />}
-                className='cursor-pointer font-light active:translate-x-2 border-2 border-transparent duration-50 bg-red-500/20 text-red-500 flex-1'>
-                Void
-            </NButton>
-        </section>
-    )
-}
-
-// const buildTicketOperationUrl = (operation: string, hash: string) => {
-//    
-//    
-// }
-
-export type TicketOperationType = 'check-in' | 'check-out' | 'suspend' | 'scan' | undefined
+const GateOperationPanel = dynamic(() => import('@/components/widgets/TicketScanner').then(module => module.GateOperationPanel), { ssr: false });
 
 const AdminTicketScanner = () => {
-    const { SVG } = useQRCode()
     const { user } = useApp()
-    const isTeamManager = user?.role === ROLES.TEAM_MANAGER
+    const scanLockRef = useRef(false)
+
+    const [scannerGated, setScannerGated] = useState(false)
+    const [scannerGateMessage, setScannerGateMessage] = useState('')
+    const [gateLoading, setGateLoading] = useState(true)
 
     const [monitorMode, setMonitorMode] = useState<boolean>(false)
     const [openApprovalModal, setOpenApprovalModal] = useState(false)
     const [currentTicket, setCurrentTicket] = useState<TicketSummary | null>(null)
-    const [targetHash, setTargetHash] = useState<string>('')
     const [loading, setLoading] = useState(false)
     const [loadingTickets, setLoadingTickets] = useState(false)
-    const [ticketStatus, setTicketStatus] = useState('')
-    const [isCheckingUserOut, setIsCheckingUserOut] = useState(false)
-    const [isBlockingTicket, setIsBlockingTicket] = useState(false)
-    const [canScan, setCanScan] = useState(false)
+    const [eventsLoaded, setEventsLoaded] = useState(false)
     const [selectedEvent, setSelectedEvent] = useState<string>('')
+    const [urlEventId, setUrlEventId] = useState('')
+    const [eventPickerOpen, setEventPickerOpen] = useState(false)
+    const [authorizationStatus, setAuthorizationStatus] = useState<'idle' | 'checking' | 'authorized' | 'monitor' | 'error'>('idle')
+    const [authorizationError, setAuthorizationError] = useState('')
+    const [authorizedEvent, setAuthorizedEvent] = useState<any | null>(null)
+    const [authorizedPermissions, setAuthorizedPermissions] = useState<string[]>([])
+    const [eventListError, setEventListError] = useState('')
     const [eventType, setEventType] = useState<'sports' | 'event'>('sports')
     const [computedStatus, setComputedStatus] = useState<string | null>(null)
     const [events, setEvents] = useState<any[]>([])
@@ -140,22 +63,88 @@ const AdminTicketScanner = () => {
     const [recentScans, setRecentScans] = useState<any[]>([])
     const [scanError, setScanError] = useState<any>(null)
     const selectTicketOperation = (operation: TicketOperationType) => setTicketOperation(operation)
-    const resetTicketOperation = () => setTicketOperation(undefined)
 
-    // Force sports eventType for team managers
-    useEffect(() => {
-        if (isTeamManager && eventType !== 'sports') {
-            setEventType('sports')
+    const selectedEventData = authorizedEvent?._id?.toString() === selectedEvent
+        ? authorizedEvent
+        : events.find(e => e._id?.toString() === selectedEvent);
+    const isElevatedRole = [ROLES.ADMIN, ROLES.DEV].includes(user?.role as any);
+    const isMinimalScanner = !isElevatedRole;
+    const hasManagementAccess = isElevatedRole || Boolean(selectedEventData?._scannerManagementAccess);
+    const eventPermissions = selectedEventData?._scannerPermissions || authorizedPermissions;
+    const canScanSelectedEvent = hasManagementAccess || Boolean(eventPermissions.includes('scan_tickets'));
+    const canValidateSelectedEvent = hasManagementAccess || Boolean(eventPermissions.includes('validate_tickets'));
+    const canViewEventStats = hasManagementAccess || Boolean(eventPermissions.includes('view_real_time_stats'));
+    const canVoid = hasManagementAccess || Boolean(eventPermissions.includes('void_tickets'));
+    const canOperateScanner = canScanSelectedEvent || canValidateSelectedEvent || canVoid;
+    const canUseCurrentMode = ticketOperation === 'void' ? canVoid : ticketOperation === 'scan' ? canScanSelectedEvent : canValidateSelectedEvent;
+
+    const authorizeEvent = useCallback(async (eventId: string, updateUrl = true) => {
+        setAuthorizationStatus('checking');
+        setAuthorizationError('');
+        setSelectedEvent('');
+        setAuthorizedEvent(null);
+        setAuthorizedPermissions([]);
+        try {
+            const { data } = await api.get(`/scanner/authorize/${eventId}`);
+            const event = { ...data.event, _scannerPermissions: data.permissions || [] };
+            setAuthorizedEvent(event);
+            setAuthorizedPermissions(data.permissions || []);
+            setSelectedEvent(eventId);
+            setUrlEventId(eventId);
+            setEventType(event.type === 'sports' ? 'sports' : 'event');
+            setAuthorizationStatus(data.access === 'monitor' ? 'monitor' : 'authorized');
+            setEventPickerOpen(false);
+            if (updateUrl) window.history.replaceState(null, '', `${window.location.pathname}?event=${eventId}`);
+        } catch (error: any) {
+            const responseError = error.response?.data?.error;
+            setAuthorizationError(responseError || "Could not verify scanner access. Check your connection and try again.");
+            setAuthorizationStatus('error');
+            setSelectedEvent('');
+            setAuthorizedEvent(null);
+            setAuthorizedPermissions([]);
+            setEventPickerOpen(true);
+            if (updateUrl) {
+                setUrlEventId('');
+                window.history.replaceState(null, '', window.location.pathname);
+            }
         }
-    }, [isTeamManager, eventType])
+    }, []);
+
+    useEffect(() => {
+        if (!user?.role) return;
+        const eventId = new URLSearchParams(window.location.search).get('event') || '';
+        if (!eventId) return;
+        setUrlEventId(eventId);
+        void authorizeEvent(eventId, false);
+    }, [user?.role, authorizeEvent]);
+
+    // Check scanner gate status on mount
+    useEffect(() => {
+        const checkGate = async () => {
+            try {
+                const res = await fetch('/api/scanner/gate')
+                const data = await res.json()
+                setScannerGated(data.gated || false)
+                setScannerGateMessage(data.gated
+                    ? 'Scanner access is currently disabled. Contact your administrator.'
+                    : (data.message || ''))
+            } catch (error) {
+                console.error("Failed to check scanner gate:", error)
+            } finally {
+                setGateLoading(false)
+            }
+        }
+        checkGate()
+    }, [])
 
     // Load events when event type changes
     useEffect(() => {
         async function loadEvents() {
             setLoadingTickets(true)
-            setSelectedEvent('') // Clear selection when switching types
+            setEventsLoaded(false)
+            setEventListError('')
             try {
-                const response = await getUpcomingEvents(true, eventType)
+                const response = await api.get(`/events/?forScanner=true&type=${eventType}`)
                 if (response?.data?.events) {
                     setEvents(response.data.events)
                 } else {
@@ -163,90 +152,96 @@ const AdminTicketScanner = () => {
                 }
             } catch (error) {
                 console.error("Failed to load events:", error)
+                setEventListError("Could not load events available to your scanner account. Try again.")
                 setEvents([])
             } finally {
                 setLoadingTickets(false)
+                setEventsLoaded(true)
             }
         }
         loadEvents()
     }, [eventType])
 
-    const toggleScanMode = () => setCanScan(scan => !scan)
+    useEffect(() => {
+        setRecentScans([]);
+        setEventStats({ totalTicketsBought: 0, totalPeopleCheckedIn: 0, totalPeopleInside: 0, totalPeopleOutside: 0, standBreakdown: {} });
+    }, [selectedEvent]);
+
     const toggleMonitorMode = () => setMonitorMode(!monitorMode)
 
+    const resetForEventType = (type: 'sports' | 'event') => {
+        setUrlEventId('');
+        setSelectedEvent('');
+        setAuthorizedEvent(null);
+        setAuthorizedPermissions([]);
+        setAuthorizationError('');
+        setAuthorizationStatus('idle');
+        setEventPickerOpen(true);
+        window.history.replaceState(null, '', window.location.pathname);
+        setEventType(type);
+    }
+
     const handleScan = async (detectedCodes: any) => {
-        if (!detectedCodes || detectedCodes.length === 0) return;
-
-        const rawValue = detectedCodes[detectedCodes.length - 1].rawValue;
-        const parts = rawValue.split('/').filter(Boolean)
-        const ticketHash = parts[parts.length - 1]
-
-        const selectedEventData = events.find(e => e._id === selectedEvent);
-        const isAudition = selectedEventData?.isAudition;
-
-        let operationUrl;
-        if (isAudition) {
-            operationUrl = `/api/applications/${ticketHash}/${ticketOperation === 'check-in' ? 'check-in' : 'check-out'}`;
-        } else {
-            if (ticketOperation === 'check-in') {
-                operationUrl = `/tickets/${ticketHash}/check-ticket-in`
-            } else if (ticketOperation === 'check-out') {
-                operationUrl = `/tickets/${ticketHash}/check-ticket-out`
-            }
-        }
-
-        if (!operationUrl || !ticketHash) {
-            toast.error("Could not process scan. Ensure an operation is selected.");
-            return;
-        }
-
-        setLoading(true);
-        setCanScan(false);
-        setScanError(null); // Clear previous errors
-        setTargetHash(ticketHash);
-
+        if (scanLockRef.current || !detectedCodes?.length || !selectedEvent) return;
+        if (ticketOperation === 'void' ? !canVoid : ticketOperation === 'scan' ? !canScanSelectedEvent : !canValidateSelectedEvent) return;
+        const rawValue = String(detectedCodes[detectedCodes.length - 1]?.rawValue || '').trim();
+        let ticketHash = rawValue;
         try {
-            const { data } = await api.post(operationUrl, { eventId: selectedEvent })
-            const ticket = data.result.ticket
+            const parsed = new URL(rawValue);
+            const pathParts = parsed.pathname.split('/').filter(Boolean);
+            ticketHash = pathParts[pathParts.length - 1] || parsed.searchParams.get('token') || rawValue;
+        } catch {
+            const pathParts = rawValue.split('/').filter(Boolean);
+            ticketHash = pathParts[pathParts.length - 1] || rawValue;
+        }
+        if (!ticketHash) return;
 
-            // Map application fields to match ticket structure for UI if it's an audition
-            if (isAudition) {
-                ticket.createdBy = ticket.user; // Application uses 'user' instead of 'createdBy'
-                ticket.stand = "Audition";
+        scanLockRef.current = true;
+        setLoading(true);
+        setScanError(null);
+        try {
+            const isAudition = Boolean(selectedEventData?.isAudition);
+            let operationUrl = '';
+            if (ticketOperation === 'scan') operationUrl = '/scanner/validate';
+            else if (isAudition) operationUrl = `/applications/${ticketHash}/${ticketOperation === 'void' ? 'void' : ticketOperation}`;
+            else if (ticketOperation === 'check-in') operationUrl = `/tickets/${ticketHash}/check-ticket-in`;
+            else if (ticketOperation === 'check-out') operationUrl = `/tickets/${ticketHash}/check-ticket-out`;
+            else if (ticketOperation === 'void') operationUrl = `/tickets/${ticketHash}/void`;
+
+            const payload = ticketOperation === 'scan' ? { eventId: selectedEvent, token: ticketHash } : { eventId: selectedEvent };
+            const { data } = await api.post(operationUrl, payload);
+            const result = data.result || {};
+            const actualAudition = Boolean(result.isAudition ?? isAudition);
+            const ticket = result.ticket;
+            if (actualAudition) {
+                ticket.createdBy = ticket.user;
+                ticket.stand = 'Audition';
             }
-
-            setCurrentTicket(ticket)
-            setTicketStatus(ticket.status)
-            setComputedStatus(extractTicketStatus(ticket?.checkInLogs))
-
-            if (data.result.eventTicketStats) {
-                setEventStats(data.result.eventTicketStats);
-            }
-
-            // Record recent scan
+            setCurrentTicket(ticket);
+            setComputedStatus(ticket.isInside ? 'Checked In' : (extractTicketStatus(ticket?.checkInLogs as any) ?? 'Not Checked In'));
+            if (result.eventTicketStats) setEventStats(result.eventTicketStats);
             setRecentScans(prev => [{
                 time: new Date().toLocaleTimeString(),
-                userName: ticket.createdBy?.firstName || "Unknown",
-                stand: ticket.stand || "Unknown Stand",
-                status: ticketOperation === 'check-in' ? "IN" : "OUT",
+                userName: ticket.createdBy?.firstName || ticket.user?.firstName || 'Unknown',
+                stand: ticket.stand || (actualAudition ? 'Audition' : 'Unknown Stand'),
+                status: ticketOperation === 'check-in' ? 'IN' : ticketOperation === 'check-out' ? 'OUT' : ticketOperation === 'void' ? 'VOID' : 'SCAN',
                 success: true
             }, ...prev].slice(0, 10))
-
             setOpenApprovalModal(true);
         } catch (error: any) {
             console.error("Scan error:", error);
             const errorData = error.response?.data;
-
-            // Set error state for modal
+            const errorTicket = errorData?.ticket || errorData?.details?.ticket || null;
+            if (selectedEventData?.isAudition && errorTicket) {
+                errorTicket.createdBy = errorTicket.user;
+                errorTicket.stand = 'Audition';
+            }
             setScanError({
-                title: errorData?.error || "Error processing ticket",
+                title: errorData?.error || 'Could not process this scan',
                 message: errorData?.details?.message || "An unexpected error occurred while processing the ticket.",
                 suggestion: errorData?.details?.suggestion,
-                canVoid: errorData?.details?.canVoid,
-                canCheckOut: errorData?.details?.canCheckOut,
-                ticket: errorData?.ticket || errorData?.details?.ticket // Check both locations
+                ticket: errorTicket,
             });
-
             setOpenApprovalModal(true);
         } finally {
             setLoading(false);
@@ -255,12 +250,12 @@ const AdminTicketScanner = () => {
 
     useEffect(() => {
         if (currentTicket?.checkInLogs) {
-            setComputedStatus(extractTicketStatus(currentTicket.checkInLogs))
+            setComputedStatus(extractTicketStatus(currentTicket.checkInLogs as any) ?? null)
         }
     }, [currentTicket]);
 
     const getEventStats = async () => {
-        if (!selectedEvent) return;
+        if (!selectedEvent || !canViewEventStats) return;
         const stats = await fetchEventStats(selectedEvent)
         if (stats?.eventTicketStats) {
             setEventStats(stats.eventTicketStats)
@@ -269,11 +264,12 @@ const AdminTicketScanner = () => {
 
     useEffect(() => {
         if (!selectedEvent) return
-        getEventStats()
+        if (canViewEventStats) getEventStats()
 
         // SSE connection for monitor mode
         let eventSource: EventSource | null = null;
-        if (monitorMode) {
+        const shouldStreamStats = isMinimalScanner ? canViewEventStats : monitorMode && canViewEventStats;
+        if (shouldStreamStats) {
             eventSource = new EventSource(`/api/events/${selectedEvent}/stream`);
 
             eventSource.onmessage = (event) => {
@@ -302,169 +298,145 @@ const AdminTicketScanner = () => {
                 eventSource.close();
             }
         };
-    }, [selectedEvent, monitorMode]);
-
-    const handleCheckingUserOut = async () => {
-        setIsCheckingUserOut(true)
-        const isAudition = selectedEventData?.isAudition;
-        const url = isAudition
-            ? `/api/applications/${targetHash}/check-out`
-            : `/tickets/${targetHash}/check-ticket-out`;
-
-        try {
-            const { data } = await api.post(url, { eventId: selectedEvent })
-            const ticket = data.result.ticket;
-            if (isAudition) {
-                ticket.createdBy = ticket.user;
-                ticket.stand = "Audition";
-            }
-            setComputedStatus(extractTicketStatus(ticket.checkInLogs))
-            if (data.result.eventTicketStats) setEventStats(data.result.eventTicketStats)
-            toast.success(`${isAudition ? 'Applicant' : 'User'} checked out successfully`);
-            setTimeout(() => cleanupDialogState(), 700);
-        } catch (error) {
-            toast.error("Error checking out");
-        } finally {
-            setIsCheckingUserOut(false)
-        }
-    }
-
-    const handleBlockingTicket = async () => {
-        setIsBlockingTicket(true)
-        const isAudition = selectedEventData?.isAudition;
-
-        try {
-            if (isAudition) {
-                // Reject application at the gate
-                await api.patch(`/events/${selectedEvent}/applicants/${targetHash}`, {
-                    status: 'rejected',
-                    reason: 'Rejected at gate scanner'
-                });
-                toast.success("Application revoked successfully");
-            } else {
-                // Block regular ticket
-                await api.post(`/tickets/${targetHash}/block-ticket`)
-                toast.success("Ticket blocked successfully");
-            }
-            cleanupDialogState();
-        } catch (error) {
-            toast.error(`Error ${isAudition ? 'revoking application' : 'blocking ticket'}`);
-        } finally {
-            setIsBlockingTicket(false)
-        }
-    }
-
-    const handleCheckingUserIn = async () => {
-        setLoading(true)
-        const isAudition = selectedEventData?.isAudition;
-        const url = isAudition
-            ? `/api/applications/${targetHash}/check-in`
-            : `/tickets/${targetHash}/check-ticket-in`;
-
-        try {
-            const { data } = await api.post(url, { eventId: selectedEvent })
-            const ticket = data.result.ticket;
-            if (isAudition) {
-                ticket.createdBy = ticket.user;
-                ticket.stand = "Audition";
-            }
-            setComputedStatus(extractTicketStatus(ticket.checkInLogs))
-            if (data.result.eventTicketStats) setEventStats(data.result.eventTicketStats)
-            toast.success(`${isAudition ? 'Applicant' : 'User'} checked in successfully`);
-            setTimeout(() => cleanupDialogState(), 700);
-        } catch (error) {
-            toast.error("Error checking in");
-        } finally {
-            setLoading(false)
-        }
-    }
+    }, [selectedEvent, monitorMode, canViewEventStats, isMinimalScanner]);
 
     const cleanupDialogState = () => {
         setOpenApprovalModal(false);
         setCurrentTicket(null)
         setScanError(null)
-        setCanScan(true) // Re-enable scanning for next ticket
+        scanLockRef.current = false;
     }
 
-    const selectedEventData = events.find(e => e._id === selectedEvent);
+    useEffect(() => {
+        const currentModeAllowed = ticketOperation === 'void' ? canVoid : ticketOperation === 'scan' ? canScanSelectedEvent : canValidateSelectedEvent;
+        if (!currentModeAllowed) {
+            if (canValidateSelectedEvent) setTicketOperation('check-in');
+            else if (canScanSelectedEvent) setTicketOperation('scan');
+            else if (canVoid) setTicketOperation('void');
+        }
+        if (!canViewEventStats && monitorMode) setMonitorMode(false);
+    }, [canScanSelectedEvent, canValidateSelectedEvent, canVoid, canViewEventStats, ticketOperation, monitorMode]);
+
+    if (gateLoading || authorizationStatus === 'checking' || (isMinimalScanner && !urlEventId && !eventsLoaded)) {
+        return (
+            <div className="flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center gap-3 bg-background px-4 text-foreground">
+                <Spinner className="h-9 w-9 text-orange-500" />
+                <p className="text-sm font-semibold">Checking Authorization...</p>
+            </div>
+        )
+    }
+
+    if (scannerGated) {
+        return (
+            <div className='flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center gap-6 bg-background p-4 text-foreground sm:p-8'>
+                <div className="w-24 h-24 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center">
+                    <ShieldCheck size={48} className="text-red-500" />
+                </div>
+                <div className="text-center max-w-md">
+                    <h1 className='mb-4 text-2xl font-black text-red-500 sm:text-3xl'>
+                        SCANNER UNAVAILABLE
+                    </h1>
+                    <p className="text-muted-foreground leading-relaxed">{scannerGateMessage || 'Ticket scanning is currently disabled. Contact your administrator.'}</p>
+                </div>
+            </div>
+        )
+    }
 
     return (
-        <div className='min-h-screen bg-black text-white p-4 sm:p-8 lg:p-12 overflow-y-auto'>
+        <div className={isMinimalScanner ? 'min-h-[calc(100dvh-4rem)] bg-background px-3 py-2 text-foreground sm:px-5 sm:py-3' : 'min-h-screen overflow-y-auto bg-background p-4 text-foreground sm:p-8 lg:p-12'}>
             {/* Header Area */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-12">
-                <div className="space-y-2">
-                    <h1 className='text-3xl sm:text-5xl font-black flex items-center gap-3 tracking-tighter'>
+            <div className={`flex flex-col items-start justify-between md:flex-row md:items-center ${isMinimalScanner ? 'mx-auto mb-2 max-w-6xl gap-1 sm:mb-3' : 'mb-12 gap-6'}`}>
+                <div className={isMinimalScanner ? 'flex items-center gap-2' : 'space-y-2'}>
+                    <h1 className={`flex items-center gap-2 font-black tracking-tighter text-foreground ${isMinimalScanner ? 'text-lg sm:text-2xl' : 'text-3xl sm:text-5xl'}`}>
                         TICKET <span className="text-orange-500">SCANNER</span>
-                        <QrCode size={40} className='text-orange-500' />
+                        <QrCode size={isMinimalScanner ? 20 : 40} className='text-orange-500' />
                     </h1>
-                    <p className="text-zinc-500 font-medium">Administrative Access Only</p>
+                    {!isMinimalScanner && <p className="font-medium text-muted-foreground">Authorized event personnel</p>}
                 </div>
 
                 {/* Global Status Pill */}
-                {selectedEventData && (
-                    <div className="flex items-center gap-3 bg-zinc-900/50 backdrop-blur-md border border-white/5 px-4 py-2 rounded-full">
+                {!isMinimalScanner && selectedEventData && (
+                        <div className="flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2 backdrop-blur-md">
                         <div className={`h-2.5 w-2.5 rounded-full animate-pulse ${monitorMode ? 'bg-green-500' : 'bg-orange-500'}`} />
-                        <span className="text-sm font-bold uppercase tracking-widest text-zinc-300">
+                        <span className="text-sm font-bold uppercase tracking-widest text-foreground">
                             {monitorMode ? 'Real-time Monitoring' : 'Field Entry Active'}
                         </span>
                     </div>
                 )}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className={isMinimalScanner ? 'mx-auto grid max-w-6xl grid-cols-1 gap-3 lg:grid-cols-[minmax(18rem,1.15fr)_minmax(0,0.85fr)] lg:items-start' : 'grid grid-cols-1 gap-8 lg:grid-cols-12'}>
                 {/* Left Column - Controls & Selection */}
-                <div className="lg:col-span-8 space-y-8">
+                <div className={isMinimalScanner ? 'w-full space-y-3' : 'space-y-8 lg:col-span-8'}>
                     {/* Event Selection & Global Stats */}
-                    <div className="bg-zinc-900/40 backdrop-blur-xl border border-white/5 rounded-3xl p-6 sm:p-8 shadow-2xl">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-end">
-                            <div className="space-y-4">
+                    <div className={`rounded-xl border border-border bg-card ${isMinimalScanner ? 'p-3 sm:p-4' : 'backdrop-blur-xl p-6 shadow-sm sm:p-8'}`}>
+                        <div className={`grid grid-cols-1 ${!isMinimalScanner ? 'lg:grid-cols-[minmax(0,1.15fr)_minmax(260px,0.85fr)]' : ''} gap-4 items-end`}>
+                            <div className={isMinimalScanner ? 'space-y-2' : 'space-y-4'}>
                                 {/* Event Type Toggle */}
-                                {!isTeamManager && (
-                                    <div className="mb-4">
-                                        <label className="text-xs font-black uppercase tracking-widest text-zinc-500 px-1 block mb-3">Event Type</label>
-                                        <div className="flex gap-2 bg-zinc-950 p-1.5 rounded-2xl border border-white/5">
+                                {(!isMinimalScanner || eventPickerOpen || !urlEventId) && (
+                                    <div className={isMinimalScanner ? 'mb-2' : 'mb-4'}>
+                                        <label className="mb-2 block px-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Event Type</label>
+                                        <div role="tablist" aria-label="Event type" className={`grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-muted ${isMinimalScanner ? 'p-1' : 'gap-2 p-2'}`}>
                                             <button
-                                                onClick={() => setEventType('sports')}
-                                                className={`flex-1 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${eventType === 'sports'
-                                                    ? 'bg-orange-500 text-white shadow-lg'
-                                                    : 'text-zinc-400 hover:text-white'
+                                                role="tab"
+                                                aria-selected={eventType === 'sports'}
+                                                onClick={() => resetForEventType('sports')}
+                                                className={`relative min-w-0 overflow-hidden rounded-md px-2 font-bold transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${isMinimalScanner ? 'min-h-9 text-xs' : 'min-h-12 text-sm sm:px-4'} ${eventType === 'sports'
+                                                    ? 'bg-orange-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_3px_10px_rgba(249,115,22,0.22)] before:absolute before:inset-0 before:bg-gradient-to-b before:from-white/20 before:to-transparent'
+                                                    : 'text-muted-foreground hover:bg-background/70 hover:text-foreground'
                                                     }`}
                                             >
-                                                <div className="flex items-center justify-center gap-2">
+                                                <div className="relative z-10 flex items-center justify-center gap-2">
                                                     <TbSoccerField size={18} />
-                                                    <span>Football</span>
+                                                    <span className="whitespace-nowrap">Football</span>
                                                 </div>
                                             </button>
                                             <button
-                                                onClick={() => setEventType('event')}
-                                                className={`flex-1 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${eventType === 'event'
-                                                    ? 'bg-orange-500 text-white shadow-lg'
-                                                    : 'text-zinc-400 hover:text-white'
+                                                role="tab"
+                                                aria-selected={eventType === 'event'}
+                                                onClick={() => resetForEventType('event')}
+                                                className={`relative min-w-0 overflow-hidden rounded-md px-2 font-bold transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none ${isMinimalScanner ? 'min-h-9 text-xs' : 'min-h-12 text-sm sm:px-4'} ${eventType === 'event'
+                                                    ? 'bg-orange-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_3px_10px_rgba(249,115,22,0.22)] before:absolute before:inset-0 before:bg-gradient-to-b before:from-white/20 before:to-transparent'
+                                                    : 'text-muted-foreground hover:bg-background/70 hover:text-foreground'
                                                     }`}
                                             >
-                                                <div className="flex items-center justify-center gap-2">
+                                                <div className="relative z-10 flex items-center justify-center gap-2">
                                                     <Ticket size={18} />
-                                                    <span>Regular Events</span>
+                                                    <span className="whitespace-nowrap">Regular Events</span>
                                                 </div>
                                             </button>
                                         </div>
                                     </div>
                                 )}
 
-                                <label className="text-xs font-black uppercase tracking-widest text-zinc-500 px-1">Select Active Event</label>
+                                <label className="px-1 text-xs font-black uppercase tracking-widest text-muted-foreground">Active Event</label>
                                 <div className="relative group">
-                                    {events.length > 0 ? (
-                                        <Select value={selectedEvent} onValueChange={setSelectedEvent}>
-                                            <SelectTrigger className="w-full bg-zinc-950 border-white/10 text-white h-14 rounded-2xl focus:ring-orange-500/20">
+                                    {selectedEventData && urlEventId === selectedEvent && !eventPickerOpen ? (
+                                        <NoiseBackground
+                                            containerClassName="w-full rounded-lg p-1"
+                                            className={`flex items-center justify-between gap-3 rounded-md border border-border bg-background px-3 ${isMinimalScanner ? 'min-h-11' : 'min-h-14 px-4'}`}
+                                            gradientColors={["rgb(249, 115, 22)", "rgb(253, 186, 116)", "rgb(251, 146, 60)"]}
+                                            noiseIntensity={0.12}
+                                            speed={0.035}
+                                        >
+                                            <div className="min-w-0">
+                                                {!isMinimalScanner && <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Authorized event</p>}
+                                                <p className={`truncate font-bold ${isMinimalScanner ? 'text-sm' : ''}`}>{selectedEventData.type === 'sports' ? `${getTeamName(selectedEventData.homeTeam)} v ${getTeamName(selectedEventData.awayTeam)}` : selectedEventData.title}</p>
+                                            </div>
+                                            <button type="button" onClick={() => setEventPickerOpen(true)} className="shrink-0 rounded-md border border-border bg-background/80 px-3 py-2 text-xs font-bold text-primary backdrop-blur-sm transition-colors hover:bg-accent motion-reduce:transition-none">Change</button>
+                                        </NoiseBackground>
+                                    ) : events.length > 0 ? (
+                                        <Select value={selectedEvent} onValueChange={(value) => void authorizeEvent(value)}>
+                                            <SelectTrigger className={`w-full border-border bg-background text-foreground focus:ring-orange-500/20 ${isMinimalScanner ? 'h-11 rounded-lg' : 'h-14 rounded-lg'}`}>
                                                 <SelectValue placeholder="Identify the target event" />
                                             </SelectTrigger>
-                                            <SelectContent className='bg-zinc-950 border-white/10 text-white rounded-2xl shadow-2xl'>
+                                            <SelectContent className='rounded-2xl border-border bg-popover text-popover-foreground shadow-2xl'>
                                                 {events.map(event => (
-                                                    <SelectItem key={event._id} value={event._id} className="focus:bg-orange-500 focus:text-white rounded-xl py-3 cursor-pointer">
+                                                    <SelectItem key={event._id} value={event._id} className="cursor-pointer rounded-xl py-3 focus:bg-accent focus:text-accent-foreground">
                                                         {event.type === 'sports' ? (
                                                             <div className="flex items-center gap-3">
                                                                 <TbSoccerField className="text-orange-500" />
-                                                                <span className="font-bold">{(event.homeTeam as any)?.name ?? event.homeTeam} <span className="text-zinc-500 font-normal">v</span> {(event.awayTeam as any)?.name ?? event.awayTeam}</span>
+                                                            <span className="font-bold">{getTeamName(event.homeTeam)} <span className="font-normal text-muted-foreground">v</span> {getTeamName(event.awayTeam)}</span>
                                                             </div>
                                                         ) : (
                                                             <div className="flex items-center gap-3">
@@ -477,58 +449,66 @@ const AdminTicketScanner = () => {
                                             </SelectContent>
                                         </Select>
                                     ) : loadingTickets ? (
-                                        <div className="h-14 bg-zinc-950/50 rounded-2xl flex items-center px-4 gap-3">
+                                        <div className={`flex items-center gap-3 rounded-lg bg-muted px-4 ${isMinimalScanner ? 'h-11' : 'h-14'}`}>
                                             <Spinner className="text-orange-500" />
-                                            <span className="text-zinc-500 text-sm">Initializing resources...</span>
+                                            <span className="text-muted-foreground text-sm">Initializing resources...</span>
                                         </div>
                                     ) : (
-                                        <div className="h-14 bg-zinc-950/50 rounded-2xl flex items-center px-4 gap-3 border border-dashed border-white/10">
-                                            <MdReport className="text-zinc-600" />
-                                            <span className="text-zinc-600 text-sm italic">No scheduled events found</span>
+                                        <div className={`flex items-center gap-3 rounded-lg border border-dashed border-border bg-muted px-4 ${isMinimalScanner ? 'h-11' : 'h-14'}`}>
+                                            <MdReport className="text-muted-foreground" />
+                                            <span className="text-muted-foreground text-sm">{eventListError || 'No eligible events are available for scanning.'}</span>
                                         </div>
                                     )}
+                                    {authorizationError && <div className="mt-2 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs leading-relaxed text-red-200" role="alert">{authorizationError}</div>}
                                 </div>
                             </div>
 
-                            <div className="space-y-4">
+                            {canViewEventStats && !isMinimalScanner ? <div className="space-y-4">
                                 <div className="flex justify-between items-center px-1">
-                                    <label className="text-xs font-black uppercase tracking-widest text-zinc-500">Monitor Mode</label>
+                                    <label className="text-xs font-black uppercase tracking-widest text-muted-foreground">Monitor Mode</label>
                                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${monitorMode ? 'bg-green-500/10 text-green-400' : 'bg-orange-500/10 text-orange-400'}`}>
                                         {monitorMode ? 'AUTO-REFRESH' : 'MANUAL'}
                                     </span>
                                 </div>
-                                <div className="bg-zinc-950 border border-white/10 h-14 rounded-2xl flex items-center justify-between px-6">
-                                    <span className="text-sm font-medium text-zinc-400">{monitorMode ? "Broadcast Active" : "Scanning Priority"}</span>
+                                <div className="flex h-14 items-center justify-between rounded-2xl border border-border bg-muted px-6">
+                                    <span className="text-sm font-medium text-muted-foreground">{monitorMode ? "Broadcast Active" : "Scanning Priority"}</span>
                                     <Switch checked={monitorMode} onCheckedChange={toggleMonitorMode} className="data-[state=checked]:bg-green-500" />
                                 </div>
-                            </div>
+                            </div> : null}
                         </div>
 
                         {/* High Level Metrics */}
-                        {selectedEventData && eventStats && (
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-8 border-t border-white/5">
-                                <div className="text-center p-4 rounded-2xl bg-white/2">
-                                    <p className="text-[10px] font-black uppercase text-zinc-500 tracking-tighter mb-1">Checked In</p>
-                                    <p className="text-2xl font-black text-white">{eventStats.totalPeopleCheckedIn || 0}</p>
+                        {!isMinimalScanner && canViewEventStats && selectedEventData && eventStats && (
+                            <div className={`grid grid-cols-3 ${isMinimalScanner ? 'gap-2 mt-4 pt-4' : 'gap-4 mt-8 pt-8'} border-t border-border`}>
+                                <div className={`rounded-xl bg-muted text-center ${isMinimalScanner ? 'p-2' : 'p-4'}`}>
+                                    <p className="mb-1 text-[10px] font-black uppercase tracking-tighter text-muted-foreground">Checked In</p>
+                                    <p className="text-2xl font-black text-foreground">{eventStats.totalPeopleCheckedIn || 0}</p>
                                 </div>
-                                <div className="text-center p-4 rounded-2xl bg-white/2">
-                                    <p className="text-[10px] font-black uppercase text-zinc-500 tracking-tighter mb-1">Inside Now</p>
+                                <div className={`rounded-xl bg-muted text-center ${isMinimalScanner ? 'p-2' : 'p-4'}`}>
+                                    <p className="mb-1 text-[10px] font-black uppercase tracking-tighter text-muted-foreground">Inside Now</p>
                                     <p className="text-2xl font-black text-green-500">{eventStats.totalPeopleInside || 0}</p>
                                 </div>
-                                <div className="text-center p-4 rounded-2xl bg-white/2">
-                                    <p className="text-[10px] font-black uppercase text-zinc-500 tracking-tighter mb-1">Sold Out</p>
-                                    <p className="text-2xl font-black text-zinc-400">{eventStats.totalTicketsBought || 0}</p>
-                                </div>
-                                <div className="text-center p-4 rounded-2xl bg-white/2">
-                                    <p className="text-[10px] font-black uppercase text-zinc-500 tracking-tighter mb-1">At Exit</p>
+                                <div className={`rounded-xl bg-muted text-center ${isMinimalScanner ? 'p-2' : 'p-4'}`}>
+                                    <p className="mb-1 text-[10px] font-black uppercase tracking-tighter text-muted-foreground">Outside Now</p>
                                     <p className="text-2xl font-black text-red-400">{eventStats.totalPeopleOutside || 0}</p>
                                 </div>
                             </div>
                         )}
                     </div>
 
+                    {selectedEvent && canOperateScanner && <GateOperationPanel
+                        selectTicketOperationAction={selectTicketOperation}
+                        ticketOperation={ticketOperation}
+                        canScan={canScanSelectedEvent}
+                        canValidate={canValidateSelectedEvent}
+                        canVoid={canVoid}
+                        compact={isMinimalScanner}
+                        loading={loading}
+                        isAudition={Boolean(selectedEventData?.isAudition)}
+                    />}
+
                     {/* Detailed Stand/Type Stats */}
-                    {selectedEventData && eventStats?.standBreakdown && (
+                    {!isMinimalScanner && canViewEventStats && selectedEventData && eventStats?.standBreakdown && (
                         <div className="space-y-6">
                             <h2 className='text-xl sm:text-2xl font-black flex items-center gap-3 px-2 tracking-tight'>
                                 <Users size={22} className="text-orange-500" />
@@ -550,7 +530,7 @@ const AdminTicketScanner = () => {
                                         <div className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden mb-6">
                                             <div
                                                 className="h-full bg-orange-500 transition-all duration-1000 ease-out"
-                                                style={{ width: `${(data.inside / data.total) * 100}%` }}
+                                                style={{ width: `${data.total > 0 ? Math.min(100, Math.max(0, (data.inside / data.total) * 100)) : 0}%` }}
                                             />
                                         </div>
                                         <div className="flex justify-between items-end">
@@ -559,7 +539,7 @@ const AdminTicketScanner = () => {
                                                 <p className="text-3xl font-black text-white">{data.inside || 0}</p>
                                             </div>
                                             <div className="text-right">
-                                                <p className="text-[10px] font-black text-zinc-600 uppercase mb-1">Cap. Left</p>
+                                                <p className="text-[10px] font-black text-zinc-600 uppercase mb-1">Not Inside</p>
                                                 <p className="text-xl font-bold text-zinc-400">{(data.total - data.inside) || 0}</p>
                                             </div>
                                         </div>
@@ -570,7 +550,7 @@ const AdminTicketScanner = () => {
                     )}
 
                     {/* Recent Scans Area */}
-                    <div className="pt-4 space-y-4">
+                    {!isMinimalScanner && <div className="space-y-4 pt-4">
                         <h2 className='text-xl sm:text-2xl font-black flex items-center gap-3 px-2 tracking-tight'>
                             <History size={24} className="text-zinc-500" />
                             RECENT ACTIVITY
@@ -578,11 +558,11 @@ const AdminTicketScanner = () => {
                         <div className="bg-zinc-900/40 border border-white/5 rounded-3xl min-h-[160px] overflow-hidden">
                             {recentScans.length > 0 ? (
                                 <div className="divide-y divide-white/5">
-                                    {recentScans.map((scan, i) => (
+                                    {recentScans.slice(0, isMinimalScanner ? 3 : 10).map((scan, i) => (
                                         <div key={i} className="flex items-center justify-between p-4 hover:bg-white/2 transition-colors">
                                             <div className="flex items-center gap-4">
                                                 <div className={`p-2 rounded-full ${scan.status === 'IN' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
-                                                    {scan.status === 'IN' ? <UserCheck size={16} /> : <UserMinus size={16} />}
+                                                    {scan.status === 'IN' ? <UserCheck size={16} /> : scan.status === 'OUT' ? <UserMinus size={16} /> : scan.status === 'VOID' ? <UserX size={16} /> : <QrCode size={16} />}
                                                 </div>
                                                 <div>
                                                     <p className="text-sm font-bold">{scan.userName}</p>
@@ -605,74 +585,93 @@ const AdminTicketScanner = () => {
                                 </div>
                             )}
                         </div>
-                    </div>
+                    </div>}
                 </div>
 
                 {/* Right Column - Scanner UI */}
-                <div className="lg:col-span-4 max-w-sm mx-auto w-full">
-                    {!monitorMode && selectedEvent && (
-                        <div className="sticky top-12 space-y-6">
-                            <div className="bg-zinc-900 border-2 border-orange-500/20 rounded-[2rem] overflow-hidden shadow-[0_0_50px_-12px_rgba(249,115,22,0.15)]">
-                                <div className="p-1 px-4 py-3 bg-orange-500 flex justify-between items-center text-white">
-                                    <span className="text-[10px] font-black uppercase tracking-widest">Entry Command Center</span>
-                                    <div className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                <div className={isMinimalScanner ? 'w-full space-y-2' : 'mx-auto w-full max-w-sm lg:col-span-4'}>
+                    {!monitorMode && selectedEvent && canOperateScanner && canUseCurrentMode && (
+                        <div className={isMinimalScanner ? '' : 'sticky top-12 space-y-6'}>
+                            <div className={`overflow-hidden border border-border bg-card ${isMinimalScanner ? 'rounded-xl' : 'rounded-xl shadow-sm'}`}>
+                                <div className={`flex items-center justify-between border-b border-border bg-muted px-4 text-foreground ${isMinimalScanner ? 'py-1.5' : 'py-3'}`}>
+                                    <span className="text-[10px] font-black uppercase tracking-widest">Live scanner</span>
+                                    <div className="h-2 w-2 rounded-full bg-primary animate-pulse" />
                                 </div>
 
                                 <TicketScanner
-                                    resetTicketOperationAction={resetTicketOperation}
                                     selectTicketOperationAction={selectTicketOperation}
                                     ticketOperation={ticketOperation}
-                                    canScan={canScan}
+                                    canScan={canScanSelectedEvent}
+                                    canValidate={canValidateSelectedEvent}
+                                    canVoid={canVoid}
+                                    compact={isMinimalScanner}
                                     cleanupDialogStateAction={cleanupDialogState}
                                     selectedEvent={selectedEvent}
                                     currentTicket={currentTicket}
                                     loading={loading}
-                                    toggleScanModeAction={toggleScanMode}
                                     handleScanAction={handleScan}
                                     openApprovalModalAction={openApprovalModal}
                                     computedStatus={computedStatus}
-                                    handleBlockingTicketAction={handleBlockingTicket}
-                                    handleCheckingUserInAction={handleCheckingUserIn}
-                                    handleCheckingUserOutAction={handleCheckingUserOut}
-                                    isCheckingUserOut={isCheckingUserOut}
                                     updateOpenApprovalModalAction={setOpenApprovalModal}
                                     scanError={scanError}
-                                    onResetError={() => setScanError(null)}
-                                    isAudition={selectedEventData?.isAudition}
-                                    isTeamManager={isTeamManager}
+                                    isAudition={Boolean(selectedEventData?.isAudition)}
+                                    hideControls
                                 />
 
-                                <div className="bg-zinc-950 p-6 text-center">
-                                    <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-4">Quick Diagnostic</p>
-                                    <div className="flex justify-center gap-3">
-                                        <div className="h-2 w-2 rounded-full bg-green-500/50" />
-                                        <div className="h-2 w-2 rounded-full bg-zinc-800" />
-                                        <div className="h-2 w-2 rounded-full bg-zinc-800" />
-                                    </div>
-                                </div>
                             </div>
 
                             {/* Device Warning */}
-                            <div className="bg-orange-500/5 border border-orange-500/10 p-4 rounded-2xl flex items-start gap-3">
+                            {!isMinimalScanner && <div className="bg-orange-500/5 border border-orange-500/10 p-4 rounded-2xl flex items-start gap-3">
                                 <MdReport className="text-orange-500 shrink-0 mt-0.5" />
                                 <p className="text-xs text-orange-200/60 leading-relaxed italic">
-                                    Ensure your device camera has adequate lighting for high-speed QR detection. Manual check-in available via approval modal.
+                                    Keep the QR code inside the frame. Check-in, check-out, and void modes process valid scans automatically; Scan Only validates without changing the ticket.
                                 </p>
-                            </div>
+                            </div>}
+                        </div>
+                    )}
+
+                    {!monitorMode && selectedEvent && !canOperateScanner && !canViewEventStats && (
+                        <div className="rounded-2xl border border-red-500/20 bg-red-500/5 p-6 text-sm text-red-600 dark:text-red-200">
+                            This event assignment does not include scanner or live monitoring access.
+                        </div>
+                    )}
+
+                    {!monitorMode && selectedEvent && !canOperateScanner && canViewEventStats && (
+                        <div className="rounded-2xl border border-orange-500/20 bg-orange-500/5 p-4 text-sm text-orange-700 dark:text-orange-100">
+                            You have monitoring access for this event, but no scan operation is assigned. Live stats appear below.
                         </div>
                     )}
 
                     {!selectedEvent && (
-                        <div className="bg-zinc-900/50 border-2 border-dashed border-white/5 rounded-[2rem] p-12 text-center space-y-4">
-                            <div className="p-6 bg-zinc-950/50 rounded-full inline-block">
-                                <Power className="text-zinc-800" size={40} />
+                        <div className={`border-dashed border-border bg-card text-center ${isMinimalScanner ? 'rounded-2xl border p-5' : 'space-y-4 rounded-[2rem] border-2 p-12'}`}>
+                            <div className="inline-block rounded-full bg-muted p-6">
+                                <Power className="text-muted-foreground" size={isMinimalScanner ? 24 : 40} />
                             </div>
-                            <h3 className="text-slate-500 font-bold uppercase tracking-wider text-sm">System Offline</h3>
-                            <p className="text-xs text-zinc-600">Select an event from the deployment menu to initialize the security perimeter.</p>
+                            <h3 className="text-sm font-bold uppercase tracking-wider text-foreground">Select an event</h3>
+                            <p className="text-xs text-muted-foreground">Choose an authorized event to initialize the scanner.</p>
                         </div>
                     )}
                 </div>
             </div>
+            {isMinimalScanner && canViewEventStats && selectedEventData && <div className="mx-auto mt-3 max-w-6xl space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                    {[
+                        { label: 'Checked In', value: eventStats.totalPeopleCheckedIn, color: 'text-foreground' },
+                        { label: 'Inside Now', value: eventStats.totalPeopleInside, color: 'text-green-500' },
+                        { label: 'Outside Now', value: eventStats.totalPeopleOutside, color: 'text-red-400' },
+                    ].map((stat) => <div key={stat.label} className="rounded-xl border border-border bg-card p-2 text-center">
+                        <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">{stat.label}</p>
+                        <p className={`text-lg font-black ${stat.color}`}>{stat.value || 0}</p>
+                    </div>)}
+                </div>
+                <div className="overflow-hidden rounded-xl border border-border bg-card">
+                    <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground"><History size={14} />Recent Activity</div>
+                    {recentScans.length > 0 ? recentScans.slice(0, 3).map((scan, index) => <div key={`${scan.time}-${index}`} className="flex items-center justify-between border-b border-border px-3 py-2 last:border-0">
+                        <span className="truncate text-xs font-medium">{scan.userName} · {scan.stand}</span>
+                        <span className="shrink-0 pl-3 text-right text-xs font-bold text-foreground">{scan.status}<span className="ml-2 text-[10px] font-normal text-muted-foreground">{scan.time}</span></span>
+                    </div>) : <p className="px-3 py-3 text-xs text-muted-foreground">No recent scan activity.</p>}
+                </div>
+            </div>}
         </div>
     )
 }

@@ -25,6 +25,7 @@ import { DownloadTeamQR } from "@/components/features/download-team-qr";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { BookEventModal } from "@/components/modals/book-event";
 import { Spinner } from "@/components/ui/spinner";
+import { getPublicEventUrl } from "@/lib/eventUrls";
 
 type FixtureFilter = "all" | "home" | "away";
 
@@ -413,7 +414,7 @@ export default function RangersPage() {
                                             <BookEventModal eventId={String(nextMatch._id)} />
                                         </Dialog>
                                         <Link
-                                            href={`/events/${nextMatch._id}`}
+                                            href={getPublicEventUrl(nextMatch)}
                                             className="inline-flex items-center justify-center bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold text-xs uppercase tracking-wider py-3 px-4 rounded-sm transition-colors"
                                         >
                                             Match Info

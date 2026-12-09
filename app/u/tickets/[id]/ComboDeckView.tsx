@@ -2,7 +2,6 @@
 
 import React, { useState, useRef } from "react";
 import { useQRCode } from "next-qrcode";
-import { toPng } from "html-to-image";
 import { toast } from "sonner";
 import {
     ChevronLeft,
@@ -22,19 +21,22 @@ import {
     ShieldCheck
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getBaseUrl, formatEventTime } from "@/lib/utils";
+import { getBaseUrl, formatEventTime, getTeamName } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { EventData, TicketData } from "@/types/event";
+
+const keyOf = (id: unknown): string => (id == null ? "" : String(id));
 
 interface ComboDeckViewProps {
     comboGroup: {
         groupId: string;
-        tickets: any[];
+        tickets: TicketData[];
         ticketType: string;
         price: number;
         createdAt?: string;
     };
-    eventInfo: any;
-    user?: any;
+    eventInfo: EventData;
+    user?: { firstName?: string; lastName?: string; role?: string };
     packIndex?: number;
     totalPacks?: number;
 }
@@ -64,11 +66,11 @@ export default function ComboDeckView({
     const scannedCount = tickets.filter(t => t.isInside || t.checkInLogs?.some((l: any) => l.action === "checked-in")).length;
     const allScanned = scannedCount === totalTickets;
 
-    const eventTitle = (eventInfo?.homeTeam?.name || eventInfo?.homeTeam)
-        ? `${eventInfo.homeTeam?.name || eventInfo.homeTeam} vs ${eventInfo.awayTeam?.name || eventInfo.awayTeam}`
+    const eventTitle = eventInfo?.homeTeam
+        ? `${getTeamName(eventInfo.homeTeam)} vs ${getTeamName(eventInfo.awayTeam)}`
         : (eventInfo?.title || "Match Pass");
 
-    const handleShareIndividual = (ticket: any, index: number) => {
+    const handleShareIndividual = (ticket: TicketData, index: number) => {
         const passUrl = `${getBaseUrl()}/tickets/p/${ticket.checkInToken}`;
         navigator.clipboard.writeText(passUrl);
         setCopiedIndex(index);
@@ -77,22 +79,25 @@ export default function ComboDeckView({
     };
 
     const handleSharePack = () => {
-        const packUrl = `${getBaseUrl()}/u/tickets/${eventInfo._id}/combo/${groupId}`;
+        const eventId = typeof eventInfo._id === 'object' ? String(eventInfo._id) : eventInfo._id;
+        const packUrl = `${getBaseUrl()}/u/tickets/${eventId}/combo/${groupId}`;
         navigator.clipboard.writeText(packUrl);
         setCopiedPack(true);
         toast.success("Combo pack link copied to clipboard!");
         setTimeout(() => setCopiedPack(false), 2500);
     };
 
-    const handleDownloadSingle = async (ticket: any, index: number) => {
-        const ref = ticketCardRefs.current[ticket._id];
+    const handleDownloadSingle = async (ticket: TicketData, index: number) => {
+        const ref = ticketCardRefs.current[keyOf(ticket._id)];
         if (!ref) return;
 
         setDownloadingIndex(index);
         try {
+            const { toPng } = await import("html-to-image");
             const dataUrl = await toPng(ref, { cacheBust: true, pixelRatio: 2 });
             const link = document.createElement("a");
-            link.download = `combo-pass-${index + 1}-of-${totalTickets}-${ticket.ticketNumber || ticket._id.slice(-6)}.png`;
+            const ticketId = typeof ticket._id === 'object' ? String(ticket._id) : ticket._id;
+            link.download = `combo-pass-${index + 1}-of-${totalTickets}-${ticket.ticketNumber || ticketId.slice(-6)}.png`;
             link.href = dataUrl;
             link.click();
             toast.success(`Downloaded Pass #${index + 1}`);
@@ -107,13 +112,15 @@ export default function ComboDeckView({
     const handleDownloadAll = async () => {
         setDownloadingPack(true);
         try {
+            const { toPng } = await import("html-to-image");
             for (let i = 0; i < tickets.length; i++) {
                 const t = tickets[i];
-                const ref = ticketCardRefs.current[t._id];
+                const ref = ticketCardRefs.current[keyOf(t._id)];
                 if (ref) {
                     const dataUrl = await toPng(ref, { cacheBust: true, pixelRatio: 2 });
                     const link = document.createElement("a");
-                    link.download = `combo-pack-${i + 1}-of-${totalTickets}-${t.ticketNumber || t._id.slice(-6)}.png`;
+                    const ticketId = typeof t._id === 'object' ? String(t._id) : t._id;
+                    link.download = `combo-pack-${i + 1}-of-${totalTickets}-${t.ticketNumber || ticketId.slice(-6)}.png`;
                     link.href = dataUrl;
                     link.click();
                     await new Promise(r => setTimeout(r, 450));
@@ -193,7 +200,7 @@ export default function ComboDeckView({
                                 const isUsed = t.isInside || t.checkInLogs?.some((l: any) => l.action === "checked-in");
                                 return (
                                     <div
-                                        key={t._id}
+                                        key={keyOf(t._id)}
                                         title={`Pass #${idx + 1}: ${isUsed ? "Scanned" : "Ready"}`}
                                         className={`w-3.5 h-3.5 rounded-full border-2 border-card transition-all ${
                                             isUsed ? "bg-muted-foreground" : idx === activeIndex && viewLayout === "deck" ? "bg-orange-500 scale-125" : "bg-emerald-500"
@@ -253,7 +260,7 @@ export default function ComboDeckView({
 
                                 return (
                                     <motion.div
-                                        key={ticket._id}
+                                        key={keyOf(ticket._id)}
                                         initial={{ opacity: 0, y: 30, scale: 0.9 }}
                                         animate={{
                                             opacity: 1 - offset * 0.15,
@@ -270,7 +277,7 @@ export default function ComboDeckView({
                                         } bg-card overflow-hidden select-none`}
                                     >
                                         <div
-                                            ref={(el) => { ticketCardRefs.current[ticket._id] = el; }}
+                                            ref={(el) => { ticketCardRefs.current[keyOf(ticket._id)] = el; }}
                                             className="p-5 flex flex-col items-center bg-card relative"
                                         >
                                             {/* Glow accent */}
@@ -330,7 +337,7 @@ export default function ComboDeckView({
                                             {/* Pass Code & Meta */}
                                             <div className="w-full text-center space-y-1 mb-2">
                                                 <p className="text-xs font-mono font-black text-foreground tracking-widest">
-                                                    {ticket.ticketNumber || `#${ticket._id.slice(-8)}`}
+                                                    {ticket.ticketNumber || `#${(typeof ticket._id === 'object' ? String(ticket._id) : ticket._id).slice(-8)}`}
                                                 </p>
                                                 <p className="text-[10px] text-muted-foreground uppercase font-semibold">
                                                     Holder: <span className="text-foreground font-bold">{ticket.holderName || "Guest"}</span> &bull; ₦{(price || 0).toLocaleString()}
@@ -433,11 +440,11 @@ export default function ComboDeckView({
                         const isScanned = ticket.isInside || ticket.checkInLogs?.some((l: any) => l.action === "checked-in");
                         return (
                             <div
-                                key={ticket._id}
+                                key={keyOf(ticket._id)}
                                 className="bg-card border border-border rounded-xl p-5 shadow-sm flex flex-col justify-between hover:border-orange-500/40 transition-colors"
                             >
                                 <div
-                                    ref={(el) => { ticketCardRefs.current[ticket._id] = el; }}
+                                    ref={(el) => { ticketCardRefs.current[keyOf(ticket._id)] = el; }}
                                     className="flex flex-col items-center"
                                 >
                                     <div className="w-full flex items-center justify-between pb-3 mb-3 border-b border-border/80">
@@ -478,7 +485,7 @@ export default function ComboDeckView({
 
                                     <div className="w-full text-center space-y-1 mb-2">
                                         <p className="text-xs font-mono font-bold text-foreground">
-                                            {ticket.ticketNumber || `#${ticket._id.slice(-8)}`}
+                                            {ticket.ticketNumber || `#${(typeof ticket._id === 'object' ? String(ticket._id) : ticket._id).slice(-8)}`}
                                         </p>
                                         <p className="text-[11px] text-muted-foreground uppercase font-semibold">
                                             {ticketType} &bull; ₦{(price || 0).toLocaleString()}

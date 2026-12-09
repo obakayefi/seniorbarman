@@ -2,28 +2,29 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import api from "@/lib/axios";
-import { toPng } from 'html-to-image'
 import { useParams, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { MdStadium } from "react-icons/md";
 import { FaClock } from "react-icons/fa6";
 import { BsFillCalendarDateFill } from "react-icons/bs";
 import Ticket from "@/app/u/tickets/Ticket";
-import { formatTime, formatEventTime, giveLogo } from "@/lib/utils";
+import { formatTime, formatEventTime, getTeamLogo, getTeamName } from "@/lib/utils";
 import NButton from "@/components/native/NButton";
 import Link from "next/link";
 import { ArrowBigLeft, MoveLeft } from "lucide-react";
+import { EventData, TicketData, TicketSummaryItem } from "@/types/event";
 
 export default function DetailsPreview() {
-    const [tickets, setTickets] = useState([])
-    const [eventInfo, setEventInfo] = useState({})
-    const [ticketSummary, setTicketSummary] = useState<{}[]>([])
+    const [tickets, setTickets] = useState<TicketData[]>([])
+    const [eventInfo, setEventInfo] = useState<EventData | null>(null)
+    const [ticketSummary, setTicketSummary] = useState<TicketSummaryItem[]>([])
     const params = useParams()
     const [loading, setLoading] = useState(true)
     const ref = useRef<HTMLDivElement>(null)
 
     const downloadPng = async () => {
         if (!ref.current) return;
+        const { toPng } = await import('html-to-image')
         const dataUrl = await toPng(ref.current)
         const link = document.createElement("a");
         link.download = "ticket.png"
@@ -57,18 +58,18 @@ export default function DetailsPreview() {
                     <div className='bg-zinc-950/90 border-zinc-800 border-1 rounded justify-center flex flex-col items-center mb-4 py-6'>
                         <section className='flex flex-col sm:flex-row items-center gap-6 md:gap-10 mr-0 md:mr-5'>
                             <div className='flex md:flex-row flex-col-reverse text-center gap-2 items-center'>
-                                <h2 className="text-sm lg:text-xl">{eventInfo?.homeTeam?.name ?? eventInfo?.homeTeam}</h2>
-                                <Image className={'w-12 md:w-24'} src={eventInfo?.homeTeam?.logo || giveLogo(eventInfo?.homeTeam?.name || eventInfo?.homeTeam)} alt='logo'
+                                <h2 className="text-sm lg:text-xl">{getTeamName(eventInfo?.homeTeam)}</h2>
+                                <Image className={'w-12 md:w-24'} src={getTeamLogo(eventInfo?.homeTeam)} alt='logo'
                                     height={100}
                                     width={150} />
                             </div>
                             <span
                                 className='text-xl text-orange-400 bg-zinc-900 p-2 h-10 w-10 flex items-center justify-center rounded-full'>vs</span>
                             <div className='flex md:flex-row flex-col text-center gap-2 items-center'>
-                                <Image className={'w-12 md:w-24'} src={eventInfo?.awayTeam?.logo || giveLogo(eventInfo?.awayTeam?.name || eventInfo?.awayTeam)} alt='logo'
+                                <Image className={'w-12 md:w-24'} src={getTeamLogo(eventInfo?.awayTeam)} alt='logo'
                                     height={100}
                                     width={125} />
-                                <h2 className="text-sm lg:text-xl">{eventInfo?.awayTeam?.name ?? eventInfo?.awayTeam}</h2>
+                                <h2 className="text-sm lg:text-xl">{getTeamName(eventInfo?.awayTeam)}</h2>
                             </div>
                         </section>
 
@@ -86,7 +87,7 @@ export default function DetailsPreview() {
                             <div className="flex-col flex gap items-center">
                                 <BsFillCalendarDateFill className='text-slate-400' />
                                 <p className='text-slate-500'>Date</p>
-                                <p className='text-orange-400'>{new Date(eventInfo?.date).toDateString()}</p>
+                                <p className='text-orange-400'>{eventInfo?.date ? new Date(eventInfo.date).toDateString() : ''}</p>
                             </div>
                         </section>
                     </div>

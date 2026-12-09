@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { connectDB } from "@/lib/mongodb";
 import Event from "@/models/Event"
 import { verifyAuth, getUserFromCookie } from "@/lib/auth";
@@ -10,7 +11,10 @@ import { paginateArray } from "@/lib/pagination";
 import { populateTeamsForEvents } from "@/lib/populateEventTeams";
 
 import Team from "@/models/Team";
+import EventStaff, { IEventStaff } from "@/models/EventStaff";
+import { ROLE_GROUPS } from "@/lib/roles";
 import { recordAuditLog } from "@/lib/audit";
+import { isWithinScannerEventWindow } from "@/lib/scannerAccess";
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +26,7 @@ export async function GET(req: Request) {
     const limit = searchParams.get("limit") || "16";
 
     const dateFilter = searchParams.get("dateFilter");
+    const searchTerm = searchParams.get("q")?.trim();
 
     try {
         await connectDB()
@@ -47,19 +52,59 @@ export async function GET(req: Request) {
             date: dateCondition,
             isArchived: { $ne: true }
         };
+        if (searchTerm) {
+            const escapedTerm = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            query.$and = [{
+                $or: ["title", "venue", "description"].map((field) => ({
+                    [field]: { $regex: escapedTerm, $options: "i" },
+                })),
+            }];
+        }
+        const scannerPermissionsByEvent = new Map<string, string[]>();
+        const scannerManagementTeamIds = new Set<string>();
 
         // If for scanner, restrict based on role
         if (forScanner && user) {
-            if (user.role === 'organizer') {
-                query.createdBy = user.id;
-            } else if (user.role === 'team_manager') {
-                query.type = 'sports';
-                const managedTeams = await Team.find({ managers: user.id }).select("_id");
-                const managedTeamIds = managedTeams.map((t: any) => t._id);
-                query.$or = [
-                    { homeTeam: { $in: managedTeamIds } },
-                    { awayTeam: { $in: managedTeamIds } }
-                ];
+            // Elevated roles (admin, dev) see all events - no additional filter needed
+            if (ROLE_GROUPS.ELEVATED.includes(user.role as any)) {
+                // No additional filter - they see everything
+            } else {
+                // Event personnel access is scoped to active assignments, regardless of global account role.
+                const assignments = await EventStaff.find({
+                    user: user.id,
+                    isActive: true,
+                    permissions: { $in: ["scan_tickets", "validate_tickets", "void_tickets", "view_event_details", "view_real_time_stats"] }
+                }).select("event permissions");
+
+                const assignedEventIds = assignments.map(a => a.event);
+                for (const assignment of assignments) {
+                    scannerPermissionsByEvent.set(assignment.event.toString(), assignment.permissions || []);
+                }
+
+                const accessConditions: any[] = [];
+                if (user.role === 'organizer') {
+                    accessConditions.push({ createdBy: user.id });
+                } else if (user.role === 'team_manager') {
+                    const managedTeams = await Team.find({ managers: user.id }).select("_id");
+                    const managedTeamIds = managedTeams.map((t: any) => t._id);
+                    managedTeamIds.forEach((id: any) => scannerManagementTeamIds.add(id.toString()));
+                    if (managedTeamIds.length > 0) {
+                        accessConditions.push(
+                            { type: 'sports', homeTeam: { $in: managedTeamIds } },
+                            { type: 'sports', awayTeam: { $in: managedTeamIds } }
+                        );
+                    }
+                }
+                if (assignedEventIds.length > 0) {
+                    accessConditions.push({ _id: { $in: assignedEventIds } });
+                }
+
+                if (accessConditions.length > 0) {
+                    query.$or = accessConditions;
+                } else {
+                    // User owns/manages no events and has no personnel assignments.
+                    query._id = { $in: [] };
+                }
             }
         }
 
@@ -67,7 +112,19 @@ export async function GET(req: Request) {
             .sort({ createdAt: -1 })
             .lean();
 
-        const upcomingActivities = await populateTeamsForEvents(rawUpcomingActivities);
+        const populatedActivities = await populateTeamsForEvents(rawUpcomingActivities);
+        const upcomingActivities = forScanner && user
+            ? populatedActivities.map((event: any) => {
+                const creatorId = event.createdBy?._id?.toString?.() || event.createdBy?.toString?.() || "";
+                const teamIds = [event.homeTeam, event.awayTeam].map((team: any) =>
+                    team?._id?.toString?.() || team?.toString?.() || ""
+                );
+                const hasManagementAccess = ROLE_GROUPS.ELEVATED.includes(user.role as any)
+                    || (user.role === 'organizer' && creatorId === user.id)
+                    || (user.role === 'team_manager' && teamIds.some((id: string) => scannerManagementTeamIds.has(id)));
+                return { ...event, _scannerManagementAccess: hasManagementAccess };
+            })
+            : populatedActivities;
 
         const watTime = new Date().toLocaleString("en-US", { timeZone: "Africa/Lagos" });
         const nowInWat = new Date(watTime);
@@ -93,7 +150,7 @@ export async function GET(req: Request) {
             // 2. It's today.
             // If it's for the scanner, we show it as long as it's within the 2-hour post-start window
             if (forScanner) {
-                return eventDate >= twoHoursAgo;
+                return isWithinScannerEventWindow(eventDate);
             };
 
             // Otherwise, check against start time with 30-minute buffer for sales.
@@ -112,7 +169,9 @@ export async function GET(req: Request) {
                 // Fallback for malformed time strings - better to show than hide if date is today
                 return true;
             }
-        });
+        }).map((event: any) => forScanner
+            ? { ...event, _scannerPermissions: scannerPermissionsByEvent.get(event._id.toString()) || [] }
+            : event);
 
         const paginated = paginateArray(filteredEvents, { page, limit });
 
@@ -263,6 +322,7 @@ export async function POST(req: Request) {
         };
 
         const event = await Event.create(newEvent);
+        revalidateTag("homepage-public-data", { expire: 0 });
         return NextResponse.json(
             {
                 success: true,

@@ -627,7 +627,7 @@ export default function TicketGrantWizard() {
                             <TicketCarousel
                                 tickets={grantResult?.tickets || []}
                                 eventInfo={events.find(e => e._id === ticketConfig.eventId)}
-                                user={selectedUser}
+                                user={selectedUser ?? undefined}
                             />
                         </div>
 

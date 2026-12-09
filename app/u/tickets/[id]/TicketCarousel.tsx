@@ -2,14 +2,15 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Download, Printer, Share2, Mail, Trash2, AlertCircle, Loader2, ExternalLink, Ticket as TicketIcon, Copy, Check } from 'lucide-react';
 import { useQRCode } from "next-qrcode";
-import { extractTicketStatus, formattedDate, formatTime, formatEventTime, getBaseUrl, giveLogo } from "@/lib/utils";
+import { extractTicketStatus, formattedDate, formatTime, formatEventTime, getBaseUrl, getTeamLogo, getTeamName } from "@/lib/utils";
 import Image from 'next/image';
 import Link from 'next/link';
 import { MdStadium } from "react-icons/md";
 import { FaClock } from "react-icons/fa6";
 import { BsFillCalendarDateFill } from "react-icons/bs";
-import { toPng } from 'html-to-image';
+// import { toPng } from 'html-to-image'; // Dynamic import in downloadPDF
 import { useApp } from '@/context/AppContext';
+import { TicketData, EventData } from "@/types/event";
 import { toast } from 'sonner';
 import {
     Dialog,
@@ -26,9 +27,9 @@ import { HunchoRoleChecker } from '@/lib/helpers';
 import ComboDeckView from './ComboDeckView';
 
 interface TicketCarouselProps {
-    tickets: any[];
-    eventInfo: any;
-    user?: any;
+    tickets: TicketData[];
+    eventInfo: EventData;
+    user?: { firstName?: string; lastName?: string; role?: string };
 }
 
 export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarouselProps) {
@@ -62,7 +63,7 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
             const isComboTicket = (ticket.isCombo || isEventCombo) && ticket.comboGroupId;
 
-            if (isComboTicket) {
+            if (isComboTicket && ticket.comboGroupId) {
                 if (!comboMap[ticket.comboGroupId]) {
                     comboMap[ticket.comboGroupId] = [];
                 }
@@ -180,6 +181,8 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
         setIsDownloading(true);
         try {
+            // Dynamic import to avoid loading heavy library on initial page load
+            const { toPng } = await import('html-to-image');
             const dataUrl = await toPng(ticketRef.current, {
                 cacheBust: true,
                 pixelRatio: 2,
@@ -217,8 +220,8 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                 body: JSON.stringify({
                     recipientEmail: emailAddress,
                     ticketId: currentTicket._id || 'N/A',
-                    eventTitle: (eventInfo?.homeTeam?.name || eventInfo?.homeTeam)
-                        ? `${eventInfo.homeTeam?.name || eventInfo.homeTeam} vs ${eventInfo.awayTeam?.name || eventInfo.awayTeam}`
+                    eventTitle: eventInfo?.homeTeam
+                        ? `${getTeamName(eventInfo.homeTeam)} vs ${getTeamName(eventInfo.awayTeam)}`
                         : eventInfo?.title,
                     eventDate: new Date(eventInfo?.date).toDateString(),
                     eventTime: formatEventTime(eventInfo?.date),
@@ -391,7 +394,7 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
                     {/* Breadcrumb */}
                     <div className="w-full text-center text-muted-foreground text-xs sm:text-sm mb-6 px-2">
-                        <span className="hidden sm:inline">My Tickets › {eventInfo?.homeTeam ? `${eventInfo.homeTeam?.name || eventInfo.homeTeam} vs ${eventInfo.awayTeam?.name || eventInfo.awayTeam}` : eventInfo?.title} › </span><span className="text-foreground">Pass {currentIndex + 1} of {totalTickets}</span>
+                        <span className="hidden sm:inline">My Tickets › {eventInfo?.homeTeam ? `${getTeamName(eventInfo.homeTeam)} vs ${getTeamName(eventInfo.awayTeam)}` : eventInfo?.title} › </span><span className="text-foreground">Pass {currentIndex + 1} of {totalTickets}</span>
                     </div>
 
                     {/* Ticket Type Filter (shown for single tickets) */}
@@ -446,13 +449,13 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                             <div className="flex flex-col items-center gap-1.5 flex-1">
                                 <Image
                                     className="w-10 h-10 sm:w-12 sm:h-12 object-contain"
-                                    src={eventInfo.homeTeam?.logo || giveLogo(eventInfo.homeTeam)}
-                                    alt={eventInfo.homeTeam?.name || eventInfo.homeTeam}
+                                    src={getTeamLogo(eventInfo.homeTeam)}
+                                    alt={getTeamName(eventInfo.homeTeam)}
                                     height={64}
                                     width={64}
                                 />
                                 <h2 className="text-xs sm:text-sm font-bold text-foreground text-center leading-tight">
-                                    {eventInfo.homeTeam?.name || eventInfo.homeTeam}
+                                    {getTeamName(eventInfo.homeTeam)}
                                 </h2>
                             </div>
                             <span className="text-xs sm:text-sm text-orange-500 bg-muted px-2.5 py-1 rounded-sm font-bold shrink-0">
@@ -461,13 +464,13 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                             <div className="flex flex-col items-center gap-1.5 flex-1">
                                 <Image
                                     className="w-10 h-10 sm:w-12 sm:h-12 object-contain"
-                                    src={eventInfo.awayTeam?.logo || giveLogo(eventInfo.awayTeam)}
-                                    alt={eventInfo.awayTeam?.name || eventInfo.awayTeam}
+                                    src={getTeamLogo(eventInfo.awayTeam)}
+                                    alt={getTeamName(eventInfo.awayTeam)}
                                     height={64}
                                     width={64}
                                 />
                                 <h2 className="text-xs sm:text-sm font-bold text-foreground text-center leading-tight">
-                                    {eventInfo.awayTeam?.name || eventInfo.awayTeam}
+                                    {getTeamName(eventInfo.awayTeam)}
                                 </h2>
                             </div>
                         </div>

@@ -10,7 +10,7 @@ import { toast } from "sonner"
 import {
     Loader2, Ticket, Users, TrendingUp, CheckCircle,
     ArrowLeft, Edit, Printer, Calendar, MapPin, Plus, Download, Trash,
-    ExternalLink, Share2, Wallet, ClipboardList, Layers, FileSpreadsheet, CheckCircle2
+    ExternalLink, Share2, Wallet, ClipboardList, Layers, FileSpreadsheet, CheckCircle2, QrCode
 } from "lucide-react"
 import api from "@/lib/axios"
 import Link from 'next/link'
@@ -20,6 +20,7 @@ import { ShareEventModal } from '@/components/modals/share-event-modal'
 import { ThreeDLightSwitch } from '@/components/ui/3d-light-switch'
 import { DownloadEventQR } from '@/components/features/download-event-qr'
 import { EventAttendeeList } from '@/components/features/events/EventAttendeeList'
+import { EventPersonnelPanel } from '@/components/features/events/EventPersonnelPanel'
 
 export default function EventDetailPage() {
     const params = useParams()
@@ -41,7 +42,7 @@ export default function EventDetailPage() {
             const res = await api.delete(`/events/${id}`)
             if (res.data.success) {
                 toast.success("Event deleted successfully")
-                router.push("/u/organizer/events/manage")
+                router.push("/u/my-events")
             }
         } catch (error) {
             toast.error("Failed to delete event")
@@ -173,7 +174,7 @@ export default function EventDetailPage() {
             <div className="flex flex-col items-center justify-center min-h-screen bg-background text-muted-foreground gap-4">
                 <p className="text-xl">Event not found</p>
                 <Button asChild variant="outline">
-                    <Link href="/u/organizer/events/manage">Back to Management</Link>
+                    <Link href="/u/my-events">Back to My Events</Link>
                 </Button>
             </div>
         )
@@ -188,7 +189,7 @@ export default function EventDetailPage() {
             <div className="max-w-7xl mx-auto space-y-8">
                 {/* Header: Title and Meta Information */}
                 <div className="space-y-4">
-                    <Link href="/u/organizer/events/manage" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-xs font-semibold uppercase tracking-wider group">
+                    <Link href="/u/my-events" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-xs font-semibold uppercase tracking-wider group">
                         <ArrowLeft size={14} className="group-hover:-translate-x-1 transition-transform" />
                         Back to Management
                     </Link>
@@ -251,6 +252,11 @@ export default function EventDetailPage() {
                                 className="bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-sm shadow-sm h-9 uppercase tracking-wider text-xs flex items-center gap-1.5"
                             >
                                 <Share2 size={14} /> Share Link
+                            </Button>
+                            <Button asChild variant="default" className="bg-black hover:bg-zinc-800 text-white font-bold rounded-sm shadow-sm h-9 uppercase tracking-wider text-xs flex items-center gap-1.5">
+                                <Link href={`/u/a/scanner?event=${event._id}`}>
+                                    <QrCode size={14} className="mr-1.5" /> Scanner
+                                </Link>
                             </Button>
                             <DownloadEventQR event={event} className="h-9" />
                             <Button asChild variant="outline" className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 font-bold rounded-sm shadow-sm h-9 uppercase tracking-wider text-xs">
@@ -546,6 +552,8 @@ export default function EventDetailPage() {
                     <EventAttendeeList tickets={activeAttendees} />
                 </div>
 
+                <EventPersonnelPanel eventId={id} />
+
                 {/* Applicants List */}
                 {event.requiresApplication && (
                     <div className="bg-card border border-border dark:border-zinc-800 rounded-sm shadow-sm dark:shadow-black/40 overflow-hidden flex flex-col">
@@ -606,12 +614,12 @@ export default function EventDetailPage() {
                                                 )}
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant="outline" className={`text-[10px] uppercase tracking-wider font-bold rounded-xs ${app.status === 'approved' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' :
+                                                <Badge variant="outline" className={`text-[10px] uppercase tracking-wider font-bold rounded-xs ${app.isVoided ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30' : app.status === 'approved' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' :
                                                         app.status === 'rejected' ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30' :
                                                             app.status === 'completed' ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30' :
                                                                 'bg-muted text-muted-foreground border-border dark:border-zinc-700'
                                                     }`}>
-                                                    {app.status.replace('_', ' ')}
+                                                    {app.isVoided ? 'voided at gate' : app.status.replace('_', ' ')}
                                                 </Badge>
                                             </TableCell>
                                             <TableCell className="text-right">

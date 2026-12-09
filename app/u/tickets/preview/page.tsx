@@ -10,11 +10,11 @@ import { useApp } from "@/context/AppContext";
 import { useParams } from "next/navigation";
 import api from "@/lib/axios";
 import { Spinner } from "@/components/ui/spinner";
-import { formatEvent, formatTime } from "@/lib/utils";
+import { formatTime, getTeamLogo, getTeamName } from "@/lib/utils";
 import { HunchoRoleChecker } from "@/lib/helpers";
 
 export default function PreviewTickets() {
-    const [currentTicket, setCurrentTicket] = useState<null | undefined>(undefined);
+    const [currentTicket, setCurrentTicket] = useState<any>(undefined);
     const { user } = useApp()
     const params = useParams()
 
@@ -22,9 +22,13 @@ export default function PreviewTickets() {
         try {
             const token = params.hashToken
             const { data } = await api.get(`/tickets/preview/${token}`);
-            const eventFormatted = formatEvent(data.event)
+            const event = data.event;
+            const homeTeamName = getTeamName(event?.homeTeam);
+            const awayTeamName = getTeamName(event?.awayTeam);
+            const homeLogo = getTeamLogo(event?.homeTeam);
+            const awayLogo = getTeamLogo(event?.awayTeam);
             // console.log({tickets_are: data.data, params})
-            setCurrentTicket({ ...data, awayLogo: eventFormatted.awayLogo, homeLogo: eventFormatted.homeLogo })
+            setCurrentTicket({ ...data, event: { ...event, homeTeam: homeTeamName, awayTeam: awayTeamName }, awayLogo, homeLogo })
         } catch (e) {
             // console.log({ e })
         }

@@ -23,6 +23,7 @@ import {
     QrCode
 } from "lucide-react"
 import { DownloadEventQR } from '@/components/features/download-event-qr'
+import { getPublicEventUrl } from '@/lib/eventUrls'
 
 interface ShareEventModalProps {
     isOpen: boolean
@@ -51,7 +52,7 @@ export function ShareEventModal({ isOpen, onClose, event }: ShareEventModalProps
 
     // Determine the shareable public landing page link
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    const shareUrl = `${origin}/events/${event._id}`
+    const shareUrl = `${origin}${getPublicEventUrl(event)}`
 
     const handleCopy = async () => {
         try {

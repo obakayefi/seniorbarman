@@ -1,236 +1,153 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Event from "@/models/Event";
-import { cookies } from "next/headers";
-import jwt, { JwtPayload } from 'jsonwebtoken'
-import { Resend } from 'resend'
-import QRCode from 'qrcode'
-import axios from "axios";
-import api from "@/lib/axios";
-import crypto from 'crypto'
 import Ticket from "@/models/Ticket";
 import TicketOrder from "@/models/TicketOrder";
 import mongoose from "mongoose";
-import { getUserFromCookie, verifyAuth } from "@/lib/auth";
-import { StandType } from "@/types/components";
-import { getBaseUrl } from "@/lib/utils";
-import { summary } from "framer-motion/m";
+import { getUserFromCookie } from "@/lib/auth";
 import { redis } from "@/lib/redis";
 import { populateTeamsForEvents } from "@/lib/populateEventTeams";
 import { generateTickets } from "@/services/ticketService";
 import { priceTicketBatches } from "@/services/ticketPricing";
 
-
-const resend = new Resend(process.env.RESEND_API_KEY)
-
-// export async function POST(req: Request) {
-//     // try {
-
-//     // } catch (error: any) {
-
-//     // }
-//     NextResponse.json({
-//         message: "Hello There!"
-//     })
-
-// }
-
-
-async function SortTicketsForView(events: any[], tickets: any[], pendingOrders: any[] = []) {
-    const ticketCount: Record<string, Record<string, number>> = {};
-    const orphanedEventIds = new Set<string>();
-    const pendingEventIds = new Set<string>();
-
-    for (const order of pendingOrders) {
-        const eventId = order.event?._id?.toString() || order.event?.toString();
-        if (eventId) {
-            pendingEventIds.add(eventId);
-            const eventExists = events.some(e => e._id.toString() === eventId);
-            if (!eventExists) orphanedEventIds.add(eventId);
-        }
-    }
-
-    for (const ticket of tickets) {
-        // Use the raw ID if the event is null (orphaned)
-        const eventId = ticket.event?._id?.toString() || ticket.event?.toString();
-
-        if (!eventId) continue;
-
-        const stand = ticket.stand || "Regular";
-
-        if (!ticketCount[eventId]) {
-            ticketCount[eventId] = {};
-        }
-
-        ticketCount[eventId][stand] = (ticketCount[eventId][stand] || 0) + 1;
-
-        // Check if this event exists in our list
-        const eventExists = events.some(e => e._id.toString() === eventId);
-        if (!eventExists) {
-            orphanedEventIds.add(eventId);
-        }
-    }
-
-    // Process existing events
-    const extendedEvents = events.map(event => {
-        const eventIdStr = event._id.toString();
-        const plain = event.toObject ? event.toObject() : event;
-        const matchedStands = ticketCount[eventIdStr];
-        const transformedSummary = matchedStands ? Object.entries(matchedStands).map(([name, value]) => ({
-            name,
-            value
-        })) : [];
-
-        return {
-            ...plain,
-            transformedSummary,
-            hasPendingOrders: pendingEventIds.has(eventIdStr)
-        };
-    });
-
-    // Add orphaned events placeholders
-    const orphanedGroups = Array.from(orphanedEventIds).map(eventId => {
-        const matchedStands = ticketCount[eventId];
-        const transformedSummary = matchedStands ? Object.entries(matchedStands).map(([name, value]) => ({
-            name,
-            value
-        })) : [];
-
-        return {
-            _id: eventId,
-            title: "Deleted Event",
-            isOrphaned: true,
-            transformedSummary,
-            type: 'event', // Default to event for display
-            hasPendingOrders: pendingEventIds.has(eventId)
-        };
-    });
-
-    return [...extendedEvents, ...orphanedGroups];
-}
-
 export async function GET(req: Request) {
     try {
         await connectDB();
-        await verifyAuth()
-
-        // Get token from cookies
-        const token = (await cookies()).get("token")?.value;
-
-        if (!token) {
-            return NextResponse.json(
-                { error: "Unauthorized: No token provided" },
-                { status: 401 }
-            );
+        const user = await getUserFromCookie();
+        if (!user?.id || !mongoose.Types.ObjectId.isValid(user.id)) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
-        // Decode token
-        const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { id: string, userId: string };
-        const userId = decoded.id;
 
-        const cacheKey = `TICKETS_${userId}`
+        const { searchParams } = new URL(req.url);
+        const requestedType = searchParams.get("type");
+        const eventType = requestedType === "event" || requestedType === "sports" ? requestedType : null;
+        const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
+        const limit = Math.min(20, Math.max(1, Number.parseInt(searchParams.get("limit") || "4", 10) || 4));
+        const userObjectId = new mongoose.Types.ObjectId(user.id);
 
-        // ───────────────────────────────────────────────────────────
-        // Auto-generate any pending ticket orders BEFORE building
-        // the response. This ensures users always see their purchased
-        // tickets without needing to manually trigger generation.
-        // ───────────────────────────────────────────────────────────
-        const allPendingOrders = await TicketOrder.find({
-            user: userId,
-            isGenerated: false,
-            paymentStatus: "success",
-            $or: [
-                { generationStatus: { $in: ["pending", "failed"] } },
-                { generationStatus: { $exists: false } },
-                { generationStatus: "processing", generationStartedAt: { $lt: new Date(Date.now() - 10 * 60 * 1000) } },
-            ],
-        }).lean();
-
-        let totalAutoGenerated = 0;
-        for (const order of allPendingOrders) {
-            // Claim the same retryable lease used by payment verification.
-            const claimedOrder = await TicketOrder.findOneAndUpdate(
-                {
-                    _id: order._id,
-                    isGenerated: false,
-                    paymentStatus: "success",
-                    $or: [
-                        { generationStatus: { $in: ["pending", "failed"] } },
-                        { generationStatus: { $exists: false } },
-                        { generationStatus: "processing", generationStartedAt: { $lt: new Date(Date.now() - 10 * 60 * 1000) } },
+        // Group ticket counts, merge unfinished orders, join only their events,
+        // and paginate in MongoDB before returning any card data to the client.
+        const pipeline: any[] = [
+            { $match: { createdBy: userObjectId, event: { $ne: null } } },
+            {
+                $group: {
+                    _id: {
+                        event: "$event",
+                        name: { $ifNull: ["$ticketType.name", { $ifNull: ["$stand", "Regular"] }] },
+                    },
+                    value: { $sum: 1 },
+                },
+            },
+            {
+                $group: {
+                    _id: "$_id.event",
+                    transformedSummary: { $push: { name: "$_id.name", value: "$value" } },
+                },
+            },
+            { $project: { _id: 0, eventId: "$_id", transformedSummary: 1, hasPendingOrders: { $literal: false } } },
+            {
+                $unionWith: {
+                    coll: TicketOrder.collection.name,
+                    pipeline: [
+                        { $match: { user: userObjectId, isGenerated: false } },
+                        { $group: { _id: "$event" } },
+                        {
+                            $project: {
+                                _id: 0,
+                                eventId: "$_id",
+                                transformedSummary: { $literal: [] },
+                                hasPendingOrders: { $literal: true },
+                            },
+                        },
                     ],
                 },
-                { $set: { generationStatus: "processing", generationStartedAt: new Date() } },
-                { new: true }
-            );
+            },
+            {
+                $group: {
+                    _id: "$eventId",
+                    summaryParts: { $push: "$transformedSummary" },
+                    hasPendingOrders: { $max: "$hasPendingOrders" },
+                },
+            },
+            {
+                $addFields: {
+                    transformedSummary: {
+                        $reduce: {
+                            input: "$summaryParts",
+                            initialValue: [],
+                            in: { $concatArrays: ["$$value", "$$this"] },
+                        },
+                    },
+                },
+            },
+            {
+                $lookup: {
+                    from: Event.collection.name,
+                    let: { eventId: "$_id" },
+                    pipeline: [
+                        { $match: { $expr: { $eq: ["$_id", "$$eventId"] } } },
+                        { $project: { type: 1, title: 1, homeTeam: 1, awayTeam: 1, date: 1, venue: 1, image: 1, createdAt: 1 } },
+                    ],
+                    as: "event",
+                },
+            },
+            { $unwind: { path: "$event", preserveNullAndEmptyArrays: true } },
+            {
+                $addFields: {
+                    type: { $ifNull: ["$event.type", "event"] },
+                    title: { $ifNull: ["$event.title", "Deleted Event"] },
+                    isOrphaned: { $eq: [{ $ifNull: ["$event._id", null] }, null] },
+                    date: "$event.date",
+                    venue: "$event.venue",
+                    image: "$event.image",
+                    createdAt: "$event.createdAt",
+                    homeTeam: "$event.homeTeam",
+                    awayTeam: "$event.awayTeam",
+                },
+            },
+        ];
+        if (eventType) pipeline.push({ $match: { type: eventType } });
+        pipeline.push({
+            $facet: {
+                metadata: [{ $count: "total" }],
+                data: [
+                    { $sort: { createdAt: -1, date: -1 } },
+                    { $skip: (page - 1) * limit },
+                    { $limit: limit },
+                    {
+                        $project: {
+                            _id: "$_id",
+                            type: 1,
+                            title: 1,
+                            isOrphaned: 1,
+                            transformedSummary: 1,
+                            hasPendingOrders: 1,
+                            date: 1,
+                            venue: 1,
+                            image: 1,
+                            createdAt: 1,
+                            homeTeam: 1,
+                            awayTeam: 1,
+                        },
+                    },
+                ],
+            },
+        });
 
-            if (!claimedOrder) continue; // Already claimed by a concurrent request
-
-            try {
-                const result = await generateTickets({
-                    eventId: claimedOrder.event.toString(),
-                    userId: claimedOrder.user?.toString() || userId,
-                    batches: claimedOrder.tickets,
-                    paymentReference: claimedOrder.reference ?? undefined,
-                    batchId: claimedOrder.reference ?? undefined,
-                    isPaid: true,
-                    generatedBy: 'online-sale'
-                });
-                await TicketOrder.updateOne(
-                    { _id: claimedOrder._id, generationStatus: "processing" },
-                    { $set: { isGenerated: true, generationStatus: "completed" }, $unset: { generationStartedAt: 1 } }
-                );
-                totalAutoGenerated += result.totalGenerated;
-            } catch (err) {
-                // Roll back so it can be retried on next page visit
-                await TicketOrder.updateOne(
-                    { _id: order._id, generationStatus: "processing" },
-                    { $set: { generationStatus: "failed" }, $unset: { generationStartedAt: 1 } }
-                );
-                console.error(`[Auto-Generate] Failed for order ${order._id}:`, err);
-            }
-        }
-
-        // Bust cache if we auto-generated anything
-        if (totalAutoGenerated > 0) {
-            await redis.del(cacheKey);
-        }
-
-        // Fetch events created by this user
-        const tickets = await Ticket
-            .find({ createdBy: userId })
-            .lean()
-
-        // Re-fetch pending orders (should now be empty or reduced after auto-generation)
-        const pendingOrders = await TicketOrder.find({ user: userId, isGenerated: false }).lean()
-
-        // Handle case where user has no events
-        if (!tickets.length && !pendingOrders.length) {
-            return NextResponse.json({
-                message: "No tickets found for this user",
-                tickets: [],
-            });
-        }
-
-        const rawEvents = await Event.find({}).lean();
-        const events = await populateTeamsForEvents(rawEvents);
-
-        const eventsSortedWithTickets = await SortTicketsForView(events, tickets, pendingOrders)
-
-        // Filter out empty summaries (no tickets for that event) OR if they don't have pending orders
-        const validTickets = eventsSortedWithTickets.filter(group =>
-            (group.transformedSummary && group.transformedSummary.length > 0) || group.hasPendingOrders
-        );
-
-        const updatedCache = await redis.set(cacheKey, validTickets)
+        const [result] = await Ticket.aggregate(pipeline);
+        const total = result?.metadata?.[0]?.total || 0;
+        const paginatedTickets = await populateTeamsForEvents(result?.data || []);
+        const totalPages = Math.ceil(total / limit);
 
         return NextResponse.json({
-            message: "tickets fetched successfully",
-            tickets: validTickets,
-        });
-    } catch (error) {
-        //  console.error("Error fetching user events:", error);
+            message: total ? "tickets fetched successfully" : "No tickets found for this user",
+            tickets: paginatedTickets,
+            pagination: { page, limit, total, totalPages },
+        }, { headers: { "Cache-Control": "private, no-store" } });
+    } catch (error: any) {
+        console.error("Error fetching ticket summaries:", error);
         return NextResponse.json(
-            { error: "Failed to fetch events" },
+            { error: "Failed to fetch tickets" },
             { status: 500 }
         );
     }

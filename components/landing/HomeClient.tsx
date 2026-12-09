@@ -6,27 +6,30 @@ import LandingHeroBanner from "@/components/landing/LandingHeroBanner";
 import CategoryQuickAccessCards from "@/components/landing/CategoryQuickAccessCards";
 import SearchAndFilters from "@/components/landing/SearchAndFilters";
 import DiscoverEventsSection from "@/components/landing/DiscoverEventsSection";
+import SportsTeamsSection from "@/components/landing/SportsTeamsSection";
 import FloatingSupport from "@/components/landing/FloatingSupport";
 
 interface HomeClientProps {
     initialEvents: any[];
+    initialSportsTeams: any[];
     ctaText: string;
     ctaLabel: string;
     announcements?: string[];
 }
 
-export default function HomeClient({ initialEvents, ctaText, ctaLabel, announcements }: HomeClientProps) {
+export default function HomeClient({ initialEvents, initialSportsTeams, ctaText, ctaLabel, announcements }: HomeClientProps) {
     const [activeFilter, setActiveFilter] = useState("");
+    const [searchQuery, setSearchQuery] = useState("");
     const [events, setEvents] = useState(initialEvents);
     const [loading, setLoading] = useState(false);
 
-    const handleFilterChange = async (filter: string) => {
-        setActiveFilter(filter);
+    const loadEvents = async (filter: string, search: string) => {
         setLoading(true);
         try {
-            const url = filter
-                ? `/api/events?type=event&dateFilter=${encodeURIComponent(filter)}&limit=16`
-                : `/api/events?type=event&limit=16`;
+            const params = new URLSearchParams({ type: "event", limit: "16" });
+            if (filter) params.set("dateFilter", filter);
+            if (search) params.set("q", search);
+            const url = `/api/events?${params.toString()}`;
             const res = await fetch(url);
             const data = await res.json();
             if (data.events) {
@@ -49,10 +52,20 @@ export default function HomeClient({ initialEvents, ctaText, ctaLabel, announcem
                 setEvents(formatted);
             }
         } catch (err) {
-            console.error("Failed to filter events", err);
+            console.error("Failed to search or filter events", err);
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleFilterChange = (filter: string) => {
+        setActiveFilter(filter);
+        void loadEvents(filter, searchQuery);
+    };
+
+    const handleSearch = (query: string) => {
+        setSearchQuery(query);
+        void loadEvents(activeFilter, query);
     };
 
     return (
@@ -74,7 +87,10 @@ export default function HomeClient({ initialEvents, ctaText, ctaLabel, announcem
                 <CategoryQuickAccessCards />
 
                 {/* Search + Date Filters */}
-                <SearchAndFilters activeFilter={activeFilter} onFilterChange={handleFilterChange} />
+                <SearchAndFilters activeFilter={activeFilter} onFilterChange={handleFilterChange} onSearch={handleSearch} />
+
+                {/* Next fixture for each active team */}
+                <SportsTeamsSection teams={initialSportsTeams} />
 
                 {/* Discover Events section */}
                 <DiscoverEventsSection events={events} isLoading={loading} />

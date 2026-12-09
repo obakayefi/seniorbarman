@@ -10,7 +10,7 @@ import { BsFillCalendarDateFill } from "react-icons/bs";
 import Ticket from "@/app/u/tickets/Ticket";
 
 export default function TicketPreview() {
-    const [tickets, setTickets] = useState([])
+    const [tickets, setTickets] = useState<any[]>([])
     const params = useParams()
     const [loading, setLoading] = useState(true)
 
@@ -78,7 +78,7 @@ export default function TicketPreview() {
 
             <div className='mt-4 flex mt-10 flex-wrap justify-between gap-4'>
                 {tickets?.map((ticket: any) => (
-                    <Ticket ticket={ticket} key={ticket._id} />
+                    <Ticket ticket={ticket} toPrint={false} key={ticket._id} />
                 ))}
             </div>
         </>

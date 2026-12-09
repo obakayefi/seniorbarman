@@ -10,13 +10,14 @@ import { toast } from "sonner"
 import {
     Loader2, Ticket, Users, TrendingUp, CheckCircle,
     ArrowLeft, Edit, Calendar, MapPin, Plus, Download,
-    ClipboardList, Wallet, Layers, Share2
+    ClipboardList, Wallet, Layers, Share2, QrCode
 } from "lucide-react"
 import api from "@/lib/axios"
 import Link from 'next/link'
 import { format } from 'date-fns'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ShareEventModal } from '@/components/modals/share-event-modal'
+import { EventPersonnelPanel } from '@/components/features/events/EventPersonnelPanel'
 import { ThreeDLightSwitch } from '@/components/ui/3d-light-switch'
 import { DownloadEventQR } from '@/components/features/download-event-qr'
 import { EventAttendeeList } from '@/components/features/events/EventAttendeeList'
@@ -49,7 +50,9 @@ export default function EventDetailPage() {
     }
 
     useEffect(() => {
-        if (id) fetchData()
+        if (id) {
+            fetchData()
+        }
     }, [id])
 
     const handleUpdateApplicant = async (appId: string, status: string, reason?: string) => {
@@ -199,6 +202,11 @@ export default function EventDetailPage() {
                             >
                                 <Share2 size={14} /> Share Link
                             </Button>
+                            <Button asChild variant="default" className="bg-black hover:bg-zinc-800 text-white font-bold rounded-sm shadow-sm h-9 uppercase tracking-wider text-xs flex items-center gap-1.5">
+                                <Link href={`/u/a/scanner?event=${event._id}`}>
+                                    <QrCode size={14} className="mr-1.5" /> Scanner
+                                </Link>
+                            </Button>
                             <DownloadEventQR event={event} className="h-9" />
                             <Button asChild variant="outline" className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 font-bold rounded-sm shadow-sm h-9 uppercase tracking-wider text-xs">
                                 <Link href={`/u/a/events/${id}/orders`}>
@@ -220,7 +228,7 @@ export default function EventDetailPage() {
                         <div className="flex items-center gap-2 ml-auto">
                             <Button asChild variant="outline" className="border-border dark:border-zinc-800 bg-card hover:bg-muted text-foreground font-semibold rounded-sm shadow-sm h-9 text-xs">
                                 <Link href={`/u/a/events/${event._id}/edit`}>
-                                    <Edit size={14} className="mr-1.5" /> Edit Event
+                                    <Edit size={14} className="mr-1.5" /> EDIT EVENT
                                 </Link>
                             </Button>
                         </div>
@@ -540,12 +548,12 @@ export default function EventDetailPage() {
                                                 </span>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant="outline" className={`text-[10px] uppercase tracking-wider font-bold rounded-xs ${app.status === 'approved' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' :
+                                                <Badge variant="outline" className={`text-[10px] uppercase tracking-wider font-bold rounded-xs ${app.isVoided ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30' : app.status === 'approved' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' :
                                                     app.status === 'rejected' ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30' :
                                                         app.status === 'completed' ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30' :
                                                             'bg-muted text-muted-foreground border-border dark:border-zinc-700'
                                                     }`}>
-                                                    {app.status.replace('_', ' ')}
+                                                    {app.isVoided ? 'voided at gate' : app.status.replace('_', ' ')}
                                                 </Badge>
                                             </TableCell>
                                             <TableCell className="text-right">
@@ -574,6 +582,8 @@ export default function EventDetailPage() {
                         </div>
                     </div>
                 )}
+
+                <EventPersonnelPanel eventId={id} />
             </div>
         </div>
     )

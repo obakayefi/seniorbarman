@@ -74,7 +74,7 @@ export async function POST(req: Request) {
             );
         }
 
-        const ticketOwnerId = (user.id || user._id).toString();
+        const ticketOwnerId = user.id.toString();
         const batchId = crypto.randomUUID();
 
         const result = await generateTickets({

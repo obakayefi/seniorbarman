@@ -9,8 +9,8 @@ import { Loader2, Download, Ticket, ArrowLeft, CheckCircle } from "lucide-react"
 import api from "@/lib/axios"
 import Link from 'next/link'
 import JSZip from 'jszip'
-import { toPng } from 'html-to-image'
 import { saveAs } from 'file-saver'
+import { toPng } from 'html-to-image'
 import TicketZipRenderer from '@/components/features/admin/TicketZipRenderer'
 import QRCode from 'qrcode'
 

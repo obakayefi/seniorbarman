@@ -217,7 +217,7 @@ export default function OrganizerEventTicketOrdersPage() {
       <div className="flex flex-col items-center justify-center min-h-screen bg-background text-muted-foreground gap-4">
         <p className="text-xl">Event not found</p>
         <Button asChild variant="outline">
-          <Link href="/u/organizer/events/manage">Back to Management</Link>
+          <Link href="/u/my-events">Back to My Events</Link>
         </Button>
       </div>
     );

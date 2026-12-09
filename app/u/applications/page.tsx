@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { format } from 'date-fns'
 import Link from 'next/link'
+import { getPublicEventUrl } from '@/lib/eventUrls'
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
     pending_payment: {
@@ -218,7 +219,7 @@ export default function ApplicationsPage() {
                                             variant="ghost"
                                             className="text-muted-foreground hover:text-foreground h-8 text-xs gap-1"
                                         >
-                                            <Link href={`/events/${event?._id}`}>
+                                            <Link href={event ? getPublicEventUrl(event) : "/events"}>
                                                 Event Page <ExternalLink size={12} />
                                             </Link>
                                         </Button>
@@ -255,7 +256,7 @@ export default function ApplicationsPage() {
                                                     asChild
                                                     className="h-8 bg-orange-500 hover:bg-orange-600 text-white text-xs font-black rounded-xl gap-1"
                                                 >
-                                                    <Link href={`/events/${event?._id}`}>
+                                                    <Link href={event ? getPublicEventUrl(event) : "/events"}>
                                                         Book Tickets <ArrowRight size={12} />
                                                     </Link>
                                                 </Button>

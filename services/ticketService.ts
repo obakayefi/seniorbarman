@@ -68,6 +68,13 @@ export async function generateTickets(params: GenerateTicketsParams): Promise<Ge
     let ticketOrdinal = 0;
 
     const eventIdStr = eventId.toString();
+    const paymentRef = paymentReference || '';
+    const referenceIndicatesNoCharge = /^(FREE-|TICKET_WIZARD-|ONLINE-GEN-|GEN-)/i.test(paymentRef);
+    const accessSource = /^ADMIN-GRANT-/i.test(paymentRef)
+        ? 'grant'
+        : referenceIndicatesNoCharge
+            ? 'complimentary'
+            : 'purchase';
 
     for (const batch of batches) {
         const quantity = Number(batch.quantity || 0);
@@ -121,10 +128,11 @@ export async function generateTickets(params: GenerateTicketsParams): Promise<Ge
                     price: ticketPrice,
                     ticketNumber,
                     payment: {
-                        status: isPaid ? 'success' : 'pending',
+                        status: isPaid ? (accessSource === 'complimentary' ? 'not_required' : 'success') : 'pending',
                         reference: paymentReference || `GEN-${batchId}`,
                         authorizationUrl: 'N/A'
                     },
+                    accessSource,
                     holderName: holderName || "Guest",
                     batchId,
                     isCombo,
