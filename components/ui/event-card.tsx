@@ -13,6 +13,7 @@ import { useApp } from '@/context/AppContext';
 import { toast } from 'sonner';
 import api from '@/lib/axios';
 import { HunchoRoleChecker } from '@/lib/helpers';
+import { getPublicEventUrl } from '@/lib/eventUrls';
 
 export const EventCard = ({ event }: { event: EventType }) => {
     const { user } = useApp()
@@ -20,6 +21,7 @@ export const EventCard = ({ event }: { event: EventType }) => {
     const [matchInformation, setMatchInformation] = useState<EventType>({} as EventType)
 
     const isAdmin = HunchoRoleChecker(user?.role)
+    const publicEventUrl = getPublicEventUrl(event)
 
     const onDelete = async () => {
         if (!confirm("Removing this match will nullify all associated tickets. Do you also want to permanently delete its associated tickets as well?")) return
@@ -48,7 +50,7 @@ export const EventCard = ({ event }: { event: EventType }) => {
     return (
         <section
             className='flex flex-col w-full items-center duration-200 bg-card hover:bg-muted/40 border border-border gap-3 justify-center rounded-sm p-4 group shadow-sm'>
-            <Link href={`/events/${event._id}`} className='flex items-center justify-center gap-1 text-foreground hover:text-orange-500 transition-colors font-semibold text-sm'>
+            <Link href={publicEventUrl} className='flex items-center justify-center gap-1 text-foreground hover:text-orange-500 transition-colors font-semibold text-sm'>
                 <span>{matchInformation.day}</span>
                 <span className='uppercase'>{matchInformation.month}</span>
                 <span className='text-muted-foreground'>{matchInformation.year}</span>
@@ -62,7 +64,7 @@ export const EventCard = ({ event }: { event: EventType }) => {
             <section className='flex w-full items-center flex-col justify-center'>
 
                 <div className='flex items-center flex-col gap-2'>
-                    <Link href={`/events/${event._id}`} className="flex lg:flex-row flex-col items-center gap-2 group/match">
+                    <Link href={publicEventUrl} className="flex lg:flex-row flex-col items-center gap-2 group/match">
                         <section className='flex flex-col lg:flex-row h-20 lg:h-40 justify-between items-center gap-1'>
                             <span className='text-center text-foreground group-hover/match:text-orange-500 transition-colors font-bold'>{matchInformation.homeTeam}</span>
                             <Image
