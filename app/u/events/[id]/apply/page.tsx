@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import Link from "next/link"
 import api from "@/lib/axios"
 import { useApp } from "@/context/AppContext"
+import { getPublicEventUrl } from "@/lib/eventUrls"
 
 export default function ApplyPage() {
     const params = useParams()
@@ -34,10 +35,11 @@ export default function ApplyPage() {
             // Fetch event details
             const eventRes = await api.get(`/events/${id}`)
             setEvent(eventRes.data)
+            const publicEventUrl = getPublicEventUrl(eventRes.data)
 
             if (!eventRes.data.requiresApplication) {
                 toast.error("This event does not require an application.")
-                router.push(`/events/${id}`)
+                router.push(publicEventUrl)
                 return
             }
 
@@ -194,7 +196,7 @@ export default function ApplyPage() {
                 <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
 
                 <div className="relative z-10 max-w-4xl mx-auto px-6 h-full flex flex-col justify-end pb-8 space-y-4">
-                    <Link href={`/events/${id}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-sm font-medium w-fit">
+                    <Link href={event ? getPublicEventUrl(event) : `/events/${id}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-sm font-medium w-fit">
                         <ChevronLeft size={16} /> Back to Event Details
                     </Link>
 
