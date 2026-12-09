@@ -15,6 +15,7 @@ import {
 import { format } from "date-fns"
 import api from "@/lib/axios"
 import { useApp } from "@/context/AppContext"
+import { getPublicEventUrl } from "@/lib/eventUrls"
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
     pending_payment: { label: "Payment Pending", color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" },
@@ -320,7 +321,7 @@ export default function ApplicationViewPage() {
 
                                                 <div className="pt-2 w-full flex flex-col gap-2">
                                                     <Button asChild className="w-full h-11 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold uppercase tracking-wider rounded-sm shadow-sm">
-                                                        <Link href={`/events/${event._id}`}>
+                                                        <Link href={getPublicEventUrl(event)}>
                                                             Book Tickets Now
                                                         </Link>
                                                     </Button>
