@@ -253,6 +253,34 @@ export function giveLogo(clubName: string) {
     return data
 }
 
+/**
+ * Extracts the team name from a TeamReference (ObjectId, string, or populated object)
+ * Returns the name if available, otherwise returns the string representation
+ */
+export function getTeamName(team: any): string {
+    if (!team) return '';
+
+    // If it's already a string (could be ObjectId string or name)
+    if (typeof team === 'string') return team;
+
+    // If it's an object with a name property
+    if (typeof team === 'object' && team.name) return team.name;
+
+    // Fallback: convert to string
+    return String(team);
+}
+
+/**
+ * Gets the logo URL for a team from a TeamReference
+ * Handles ObjectId, string name, or populated team object
+ */
+export function getTeamLogo(team: any): string {
+    const name = getTeamName(team);
+    // If the team object already has a logo, use it
+    if (typeof team === 'object' && team.logo) return team.logo;
+    return giveLogo(name);
+}
+
 export const STATUS_TEXT = ["Checked In", "Checked Out", "Not Checked In"]
 
 export function extractTicketStatus(checkInLogs: any[]) {
@@ -279,64 +307,35 @@ export function extractTicketStatus(checkInLogs: any[]) {
 
 export const PrepareEventStats = (tickets: any[]) => {
     const totalTicketsBought = tickets.length
-    const totalPeopleCheckedIn = tickets.filter(ticket => ticket.checkInLogs.length).length
-    const totalPeopleInside = tickets.filter(ticket => {
-        const logs = ticket.checkInLogs
-        if (!logs || logs.length === 0) {
-            return false
-        }
+    let totalPeopleCheckedIn = 0
+    let totalPeopleInside = 0
+    let totalPeopleOutside = 0
 
-        const lastLog = logs[logs.length - 1]
-
-        if (lastLog.action === "entry") {
-            return true
-        }
-
-        if (lastLog.action === "exit") {
-            return false
-        }
-
-        return false
-    }).length
-
-    const totalPeopleOutside = tickets.filter(ticket => {
-        const logs = ticket.checkInLogs
-        if (!logs || logs.length === 0) {
-            return false
-        }
-
-        const lastLog = logs[logs.length - 1]
-
-        if (lastLog.action === "entry") {
-            return false
-        }
-
-        if (lastLog.action === "exit") {
-            return true
-        }
-    }).length
-
-    // Breakdown by stand
+    // Breakdown by stand - single pass
     const standBreakdown: Record<string, { inside: number; outside: number; total: number }> = {}
 
-    tickets.forEach(ticket => {
+    for (const ticket of tickets) {
+        const logs = ticket.checkInLogs
         const stand = ticket.stand || "General"
+
+        // Initialize stand breakdown if needed
         if (!standBreakdown[stand]) {
             standBreakdown[stand] = { inside: 0, outside: 0, total: 0 }
         }
-
         standBreakdown[stand].total += 1
 
-        const logs = ticket.checkInLogs
         if (logs && logs.length > 0) {
+            totalPeopleCheckedIn += 1
             const lastLog = logs[logs.length - 1]
             if (lastLog.action === "entry") {
+                totalPeopleInside += 1
                 standBreakdown[stand].inside += 1
             } else if (lastLog.action === "exit") {
+                totalPeopleOutside += 1
                 standBreakdown[stand].outside += 1
             }
         }
-    })
+    }
 
     return {
         totalPeopleInside,
@@ -438,7 +437,10 @@ export const sitemap = {
     },
     bouncer: {
         dashboard: "/u/bouncer/dashboard",
-        scanner: "/u/a/scannner",
+        scanner: "/u/scanner",
+    },
+    staff: {
+        dashboard: "/u/staff/dashboard",
     },
     organizer: {
         dashboard: "/u/organizer/dashboard",
