@@ -162,7 +162,7 @@ export async function GET(req: Request, { params }: Params) {
                 );
 
                 const isTierCombo = Boolean(matchedType?.isCombo) && Number(matchedType?.comboSize || 0) >= 2;
-                const tierSize = isTierCombo ? Math.min(15, Number(matchedType.comboSize)) : 1;
+                const tierSize = isTierCombo ? Math.min(15, Number((matchedType as any).comboSize)) : 1;
 
                 // Check if this ticket is supposed to be a combo but is missing comboGroupId or sibling passes
                 if (isTierCombo && (!ticket.isCombo || !ticket.comboGroupId)) {
