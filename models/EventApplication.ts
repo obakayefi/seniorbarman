@@ -50,6 +50,10 @@ const EventApplicationSchema = new mongoose.Schema(
         applicantPicture: { type: String },
 
         rejectionReason: { type: String },
+        isVoided: { type: Boolean, default: false },
+        voidedAt: { type: Date },
+        voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        voidReason: { type: String },
 
         submittedAt: { type: Date },
 
@@ -77,6 +81,12 @@ const EventApplicationSchema = new mongoose.Schema(
 
 // One application per user per event
 EventApplicationSchema.index({ event: 1, user: 1 }, { unique: true });
+
+// Additional indexes for common query patterns
+EventApplicationSchema.index({ event: 1, status: 1 });
+EventApplicationSchema.index({ user: 1, createdAt: -1 });
+EventApplicationSchema.index({ paymentStatus: 1 });
+EventApplicationSchema.index({ status: 1, createdAt: -1 });
 
 if (mongoose.models.EventApplication) {
     delete mongoose.models.EventApplication;
