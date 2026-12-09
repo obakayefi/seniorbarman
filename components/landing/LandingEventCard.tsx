@@ -5,9 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { Calendar, ClipboardList, MapPin, Shield, Ticket } from "lucide-react";
+import { Calendar, ClipboardList, LoaderCircle, MapPin, Shield, Ticket } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { getPublicEventUrl } from "@/lib/eventUrls";
 
 const BookRegularEventModal = dynamic(
     () => import("@/components/modals/book-regular-event").then((module) => module.BookRegularEventModal),
@@ -103,6 +104,13 @@ export default function LandingEventCard({ event, onBookEvent }: LandingEventCar
     const router = useRouter();
     const { user } = useApp();
     const [buyOpen, setBuyOpen] = useState(false);
+    const [openingDetails, setOpeningDetails] = useState(false);
+
+    useEffect(() => {
+        if (!openingDetails) return;
+        const timeout = window.setTimeout(() => setOpeningDetails(false), 6000);
+        return () => window.clearTimeout(timeout);
+    }, [openingDetails]);
 
     const hasTickets = event.ticketTypes && event.ticketTypes.length > 0;
     const applicationOnly = !hasTickets && Boolean(event.isAudition || event.requiresApplication);
@@ -124,15 +132,20 @@ export default function LandingEventCard({ event, onBookEvent }: LandingEventCar
         minute: "2-digit",
     });
 
-    const href = `/events/${event._id}`;
+    const href = getPublicEventUrl(event);
+    const handleOpenDetails = () => setOpeningDetails(true);
 
     const handleCardClick = (e: React.MouseEvent<HTMLDivElement>) => {
         if ((e.target as HTMLElement).closest("a, button")) return;
+        setOpeningDetails(true);
         router.push(href);
     };
 
     const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === "Enter" && e.target === e.currentTarget) router.push(href);
+        if (e.key === "Enter" && e.target === e.currentTarget) {
+            setOpeningDetails(true);
+            router.push(href);
+        }
     };
 
     // Determine primary CTA logic:
@@ -151,6 +164,7 @@ export default function LandingEventCard({ event, onBookEvent }: LandingEventCar
                 JSON.stringify({
                     eventId: event._id,
                     eventTitle: event.title,
+                    publicEventUrl: href,
                 })
             );
             router.push(`/auth/register?redirect=/u/events/${event._id}/apply`);
@@ -169,7 +183,10 @@ export default function LandingEventCard({ event, onBookEvent }: LandingEventCar
     const awayLogo = awayTeamObj?.logo || null;
 
     return (
-        <div role="link" tabIndex={0} aria-label={`View event details: ${event.title}`} onClick={handleCardClick} onKeyDown={handleCardKeyDown} className="group bg-card border border-border rounded-sm overflow-hidden shadow-sm hover:shadow-md transition-all duration-300 flex flex-col hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">
+        <div role="link" tabIndex={0} aria-label={`View event details: ${event.title}`} aria-busy={openingDetails} onClick={handleCardClick} onKeyDown={handleCardKeyDown} onMouseEnter={() => router.prefetch(href)} onFocus={() => router.prefetch(href)} className="group relative flex cursor-pointer flex-col overflow-hidden rounded-sm border border-border bg-card shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">
+            {openingDetails && <div className="pointer-events-none absolute right-3 top-3 z-30 flex items-center gap-2 rounded-sm border border-orange-500/30 bg-card px-3 py-2 text-xs font-bold text-foreground shadow-md" role="status" aria-live="polite">
+                <LoaderCircle className="size-4 animate-spin text-orange-500" />Opening…
+            </div>}
             {/* Header Banner Section */}
             <div className="relative h-44 w-full overflow-hidden flex-shrink-0 bg-muted/40">
                 {isSports ? (
@@ -298,6 +315,7 @@ export default function LandingEventCard({ event, onBookEvent }: LandingEventCar
                             <p className="text-xs font-semibold text-red-500 text-center">Event ended</p>
                             <Link
                                 href={href}
+                                onClick={handleOpenDetails}
                                 className="w-full text-center bg-muted hover:bg-muted/80 text-foreground text-xs font-extrabold uppercase tracking-wider py-2.5 rounded-sm border border-border transition-colors"
                             >
                                 View Details
