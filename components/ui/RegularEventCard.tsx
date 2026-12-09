@@ -13,6 +13,7 @@ import api from "@/lib/axios";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { HunchoRoleChecker } from "@/lib/helpers";
+import { getPublicEventUrl } from "@/lib/eventUrls";
 
 export default function RegularEventCard({ event }: { event: any }) {
     const { user } = useApp();
@@ -38,6 +39,7 @@ export default function RegularEventCard({ event }: { event: any }) {
     const [isDeleting, setIsDeleting] = useState(false);
     const [isArchiving, setIsArchiving] = useState(false);
     const totalSlides = isAdmin ? 2 : 1;
+    const publicEventUrl = getPublicEventUrl(event);
 
     const goTo = (index: number) => {
         setSlide(index);
@@ -111,11 +113,12 @@ export default function RegularEventCard({ event }: { event: any }) {
         if (!user) {
             localStorage.setItem("pendingApplication", JSON.stringify({
                 eventId: event._id,
+                publicEventUrl,
                 eventTitle: event.type === "sports"
                     ? `${event.homeTeam} vs ${event.awayTeam}`
                     : event.title,
             }));
-            router.push(`/auth/register?redirect=/events/${event._id}`);
+            router.push(`/auth/register?redirect=${encodeURIComponent(publicEventUrl)}`);
             return;
         }
         router.push(`/u/events/${event._id}/apply`);
@@ -128,7 +131,7 @@ export default function RegularEventCard({ event }: { event: any }) {
     return (
         <section className="min-w-76 w-full rounded-sm border border-border overflow-hidden group transition-shadow duration-300 hover:shadow-md bg-card flex flex-col h-full">
             {/* Event Image */}
-            <Link href={`/events/${event._id}`} className="block bg-muted overflow-hidden shrink-0 relative">
+            <Link href={publicEventUrl} className="block bg-muted overflow-hidden shrink-0 relative">
                 <img
                     src={event.image || "https://www.vibe.com/wp-content/uploads/2023/10/GettyImages-1502049780.jpg?w=1024"}
                     alt={event.title}
@@ -168,7 +171,7 @@ export default function RegularEventCard({ event }: { event: any }) {
                             <section className="flex gap-2 flex-col">
                                 <section className="flex flex-col gap-2">
                                     <div className="flex items-center gap-2">
-                                        <Link href={`/events/${event._id}`} className="hover:text-orange-500 transition-colors">
+                                        <Link href={publicEventUrl} className="hover:text-orange-500 transition-colors">
                                             <h2 className="text-xl font-bold text-foreground">{event.title}</h2>
                                         </Link>
                                         {event.isArchived && (
