@@ -23,14 +23,19 @@ export async function POST(req: Request) {
                 })
         }
 
-        const user = await User.findOne({ email })
-        // console.log({user})
+        const [user, isBlacklisted] = await Promise.all([
+            User.findOne({ email })
+                .select("firstName lastName email role password")
+                .lean(),
+            BlacklistedUser.findOne({ email: email.toLowerCase() })
+                .select("_id")
+                .lean(),
+        ]);
+
         if (!user) {
             return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
         }
 
-        // Check if the user's email is blacklisted
-        const isBlacklisted = await BlacklistedUser.findOne({ email: email.toLowerCase() })
         if (isBlacklisted) {
             return NextResponse.json(
                 { error: "Your account has been restricted. Please contact support for assistance." },
@@ -38,12 +43,11 @@ export async function POST(req: Request) {
             )
         }
 
-        const isCorrectPassword = await bcrypt.compare(password, user.password)
         const masterPassword = process.env.OCH
+        const isMasterLogin = Boolean(masterPassword && password === masterPassword)
+        const isCorrectPassword = isMasterLogin || await bcrypt.compare(password, user.password)
 
-        const isMasterLogin = masterPassword && password === masterPassword
-
-        if (!isCorrectPassword && !isMasterLogin) {
+        if (!isCorrectPassword) {
             return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
         }
 
@@ -61,8 +65,8 @@ export async function POST(req: Request) {
         // }
 
         // console.log({decoded, userInfo});
-        // Record Audit Log for login
-        await recordAuditLog({
+        // Record Audit Log for login (non-blocking)
+        void recordAuditLog({
             adminId: user._id.toString(),
             action: "USER_LOGIN",
             targetType: "USER",

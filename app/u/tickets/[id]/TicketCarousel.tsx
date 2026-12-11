@@ -514,6 +514,21 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                                 </p>
                             </div>
                         </div>
+
+                        {(currentTicket.createdAt || currentTicket.issuedAt) && (
+                            <div className="text-center pt-2 border-t border-border">
+                                <p className="text-muted-foreground uppercase text-[9px] sm:text-[10px] font-black tracking-widest mb-0.5">Purchased</p>
+                                <p className="text-muted-foreground font-medium text-xs">
+                                    {new Date(currentTicket.createdAt || currentTicket.issuedAt).toLocaleString('en-GB', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                    })}
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </div>
 

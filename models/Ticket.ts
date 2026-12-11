@@ -88,7 +88,7 @@ const ticketSchema = new Schema({
     },
     issuedAt: {
         type: Date,
-        default: Date.now()
+        default: Date.now
     },
     holderName: {
         type: String,

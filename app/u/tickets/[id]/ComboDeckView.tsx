@@ -156,6 +156,18 @@ export default function ComboDeckView({
                             <h3 className="text-sm sm:text-base font-black text-foreground uppercase tracking-tight mt-0.5">
                                 {ticketType} &bull; {totalTickets} Entry Passes
                             </h3>
+                            {tickets[0]?.createdAt && (
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Purchased:{" "}
+                                    {new Date(tickets[0].createdAt).toLocaleString("en-GB", {
+                                        day: "2-digit",
+                                        month: "short",
+                                        year: "numeric",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                    })}
+                                </p>
+                            )}
                         </div>
                     </div>
 
@@ -310,6 +322,13 @@ export default function ComboDeckView({
                                                 <p className="text-[11px] font-bold text-orange-500 uppercase tracking-widest">
                                                     {ticketType}
                                                 </p>
+                                                {(eventInfo?.date || eventInfo?.venue) && (
+                                                    <p className="text-[10px] text-muted-foreground mt-1 truncate px-2">
+                                                        {eventInfo?.date ? new Date(eventInfo.date).toLocaleDateString('en-GB') : ''}
+                                                        {eventInfo?.date ? ` • ${formatEventTime(eventInfo.date)}` : ''}
+                                                        {eventInfo?.venue ? ` • ${eventInfo.venue}` : ''}
+                                                    </p>
+                                                )}
                                             </div>
 
                                             {/* High Contrast QR Stage (Bright White background for flawless optical gate scanning) */}
@@ -342,6 +361,17 @@ export default function ComboDeckView({
                                                 <p className="text-[10px] text-muted-foreground uppercase font-semibold">
                                                     Holder: <span className="text-foreground font-bold">{ticket.holderName || "Guest"}</span> &bull; ₦{(price || 0).toLocaleString()}
                                                 </p>
+                                                {ticket.createdAt && (
+                                                    <p className="text-[10px] text-muted-foreground">
+                                                        Purchased: {new Date(ticket.createdAt).toLocaleString('en-GB', {
+                                                            day: '2-digit',
+                                                            month: 'short',
+                                                            year: 'numeric',
+                                                            hour: '2-digit',
+                                                            minute: '2-digit',
+                                                        })}
+                                                    </p>
+                                                )}
                                             </div>
 
                                             {/* Quick Individual Card Actions */}
@@ -465,6 +495,20 @@ export default function ComboDeckView({
                                         </span>
                                     </div>
 
+                                    <div className="w-full text-center mb-3 space-y-0.5">
+                                        <h4 className="text-sm font-black text-foreground truncate px-1">
+                                            {eventTitle}
+                                        </h4>
+                                        {eventInfo?.date && (
+                                            <p className="text-[10px] text-muted-foreground truncate px-1">
+                                                {new Date(eventInfo.date).toLocaleDateString('en-GB')} &bull; {formatEventTime(eventInfo.date)}
+                                            </p>
+                                        )}
+                                        <p className="text-[11px] font-bold text-orange-500">
+                                            ₦{(price || 0).toLocaleString()}
+                                        </p>
+                                    </div>
+
                                     <div className="bg-white p-3 rounded-xl shadow-inner border border-zinc-200 mb-3">
                                         <QRImage
                                             text={`${getBaseUrl()}/tickets/p/${ticket.checkInToken}`}
@@ -484,15 +528,25 @@ export default function ComboDeckView({
                                     </div>
 
                                     <div className="w-full text-center space-y-1 mb-2">
-                                        <p className="text-xs font-mono font-bold text-foreground">
-                                            {ticket.ticketNumber || `#${(typeof ticket._id === 'object' ? String(ticket._id) : ticket._id).slice(-8)}`}
-                                        </p>
-                                        <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                                            {ticketType} &bull; ₦{(price || 0).toLocaleString()}
-                                        </p>
+                                        {eventInfo?.venue && (
+                                            <p className="text-[10px] text-muted-foreground font-semibold truncate px-1">
+                                                {eventInfo.venue}
+                                            </p>
+                                        )}
                                         <p className="text-[10px] text-muted-foreground">
                                             Holder: {ticket.holderName || "Guest"}
                                         </p>
+                                        {ticket.createdAt && (
+                                            <p className="text-[10px] text-muted-foreground">
+                                                Purchased: {new Date(ticket.createdAt).toLocaleString('en-GB', {
+                                                    day: '2-digit',
+                                                    month: 'short',
+                                                    year: 'numeric',
+                                                    hour: '2-digit',
+                                                    minute: '2-digit',
+                                                })}
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
 
