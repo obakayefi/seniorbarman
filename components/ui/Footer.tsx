@@ -34,7 +34,8 @@ const Footer = () => {
                     {/* Logo and Description */}
                     <section className='flex flex-col gap-6 w-full lg:max-w-sm'>
                         <div className='flex flex-col gap-4'>
-                            <Image src={'/logo-clear.svg'} height={100} width={220} alt='logo' className="opacity-90 dark:invert-0 invert transition-all" />
+                            <Image src="/logo-lockup-light.png" height={100} width={220} alt="Senior Barman" className="h-auto w-[220px] dark:hidden" />
+                            <Image src="/logo-lockup-dark.png" height={100} width={220} alt="Senior Barman" className="hidden h-auto w-[220px] dark:block" />
                             <p className='text-muted-foreground dark:text-zinc-400 font-medium text-sm'>Top ranked entertainment and hospitality expert</p>
                         </div>
                         <p className='text-muted-foreground dark:text-zinc-500 leading-relaxed'>

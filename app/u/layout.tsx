@@ -1,9 +1,13 @@
 import React from 'react'
 import { redirect } from 'next/navigation'
-import { SidebarProvider, SidebarTrigger, SidebarInset } from "@/components/ui/sidebar"
+import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
 import { AppSidebar, SidebarGroupItem } from "@/components/app-sidebar"
-import { CalendarDays, CalendarPlus, History as HistoryIcon, LayoutDashboard, PartyPopper, ScanQrCode, ShieldUser, Sparkles, Tickets, UserPlus, UsersRound, Bug, Settings2, FolderKanban, ClipboardList, FolderClock } from 'lucide-react'
+import DashboardHeader from "@/components/ui/DashboardHeader"
+import Footer from "@/components/ui/Footer"
+import { CalendarDays, CalendarPlus, History as HistoryIcon, LayoutDashboard, PartyPopper, ScanQrCode, ShieldUser, Sparkles, Tickets, UserPlus, UsersRound, Bug, Settings2, FolderKanban, ClipboardList, FolderClock, Users } from 'lucide-react'
 import { getUserFromCookie } from '@/lib/auth'
+import { connectDB } from '@/lib/mongodb'
+import EventStaff from '@/models/EventStaff'
 import { sitemap } from '@/lib/utils'
 import { ROLES } from '@/lib/roles'
 import { GiSoccerField } from "react-icons/gi";
@@ -18,6 +22,11 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
     if (!user) redirect('/auth/logout')
 
     const role = user.role;
+    let hasPersonnelAssignments = false;
+    if (![ROLES.DEV, ROLES.ADMIN, ROLES.ORGANIZER, ROLES.TEAM_MANAGER, ROLES.BOUNCER, ROLES.STAFF].includes(role as any)) {
+        await connectDB();
+        hasPersonnelAssignments = Boolean(await EventStaff.exists({ user: user.id, isActive: true }));
+    }
 
     let groups: SidebarGroupItem[] = [];
 
@@ -44,7 +53,7 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
                     { title: "Manage Events", url: sitemap.admin.manageActivities, icon: "CalendarDays" },
                     { title: "Create Events", url: sitemap.admin.createEvent, icon: "CalendarPlus" },
                     { title: "Event Applicants", url: "/u/a/applications", icon: "ClipboardList" },
-                    { title: "Scanner", url: sitemap.bouncer.scanner, icon: "ScanQrCode" },
+                    { title: "Ticket Grant Wizard", url: "/u/ticket-grant-wizard", icon: "Sparkles" },
                     { title: "Ticket Grant Wizard", url: sitemap.admin.ticketGrantWizard, icon: "Sparkles" },
                     { title: "Application Grant Wizard", url: sitemap.admin.applicationGrantWizard, icon: "ClipboardList" },
                 ]
@@ -79,10 +88,10 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
             {
                 groupLabel: "Event Management",
                 items: [
-                    { title: "My Events", url: "/u/organizer/events/manage", icon: "FolderKanban" },
+                    { title: "My Events", url: "/u/my-events", icon: "FolderKanban" },
                     { title: "Create Event", url: sitemap.organizer.createEvent, icon: "CalendarPlus" },
                     { title: "Event Applicants", url: "/u/a/applications", icon: "ClipboardList" },
-                    { title: "Scanner", url: sitemap.bouncer.scanner, icon: "ScanQrCode" },
+                    { title: "Ticket Grant Wizard", url: "/u/ticket-grant-wizard", icon: "Sparkles" },
                 ]
             },
             {
@@ -105,11 +114,10 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
             {
                 groupLabel: "Activities & Management",
                 items: [
-                    { title: "Manage Events", url: "/u/organizer/events/manage", icon: "FolderKanban" },
+                    { title: "My Events", url: "/u/my-events", icon: "FolderKanban" },
                     { title: "Create Event", url: sitemap.organizer.createEvent, icon: "CalendarPlus" },
                     { title: "Activity Log", url: "/u/tm/audit", icon: "History" },
-                    { title: "Scanner", url: sitemap.bouncer.scanner, icon: "ScanQrCode" },
-                    { title: "Ticket Grant Wizard", url: "/u/tm/ticket-grant-wizard", icon: "Sparkles" },
+                    { title: "Ticket Grant Wizard", url: "/u/ticket-grant-wizard", icon: "Sparkles" },
                 ]
             },
             {
@@ -126,12 +134,31 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
                 groupLabel: "Overview",
                 items: [
                     { title: "Dashboard", url: sitemap.user.dashboard, icon: "LayoutDashboard" },
-                    { title: "Scanner", url: sitemap.bouncer.scanner, icon: "ScanQrCode" },
                 ]
             },
             {
                 groupLabel: "Personal",
                 items: [
+                    { title: "My Events", url: "/u/my-events", icon: "FolderKanban" },
+                    { title: "Upcoming Events", url: sitemap.user.eventsTicketPurchase, icon: "BiParty" },
+                    { title: "Upcoming Matches", url: "/teams", icon: "TbSoccerField" },
+                    { title: "Tickets", url: sitemap.user.tickets, icon: "Tickets" },
+                    { title: "My Applications", url: "/u/applications", icon: "ClipboardList" },
+                ]
+            }
+        ];
+    } else if (role === ROLES.STAFF) {
+        groups = [
+            {
+                groupLabel: "Overview",
+                items: [
+                    { title: "Dashboard", url: sitemap.staff.dashboard, icon: "LayoutDashboard" },
+                ]
+            },
+            {
+                groupLabel: "Personal",
+                items: [
+                    { title: "My Events", url: "/u/my-events", icon: "FolderKanban" },
                     { title: "Upcoming Events", url: sitemap.user.eventsTicketPurchase, icon: "BiParty" },
                     { title: "Upcoming Matches", url: "/teams", icon: "TbSoccerField" },
                     { title: "Tickets", url: sitemap.user.tickets, icon: "Tickets" },
@@ -151,6 +178,7 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
             {
                 groupLabel: "Events & Matches",
                 items: [
+                    ...(hasPersonnelAssignments ? [{ title: "My Events", url: "/u/my-events", icon: "FolderKanban" }] : []),
                     { title: "Upcoming Events", url: sitemap.user.eventsTicketPurchase, icon: "BiParty" },
                     { title: "Upcoming Matches", url: "/teams", icon: "TbSoccerField" },
                 ]
@@ -170,11 +198,12 @@ const UserLayout = async ({ children }: { children: React.ReactNode }) => {
             {user.isImpersonating && <ImpersonationBanner userEmail={user.email} />}
             <SidebarProvider defaultOpen={true}>
                 <AppSidebar groups={groups} />
-                <SidebarInset className='w-full bg-background text-foreground transition-colors flex flex-col flex-1 min-w-0'>
-                    <SidebarTrigger className="m-2 text-foreground" />
-                    <div className="flex-1 w-full">
+                <SidebarInset className='min-h-svh w-full bg-background text-foreground transition-colors flex flex-col flex-1 min-w-0'>
+                    <DashboardHeader />
+                    <div className="flex-1 w-full min-w-0">
                         {children}
                     </div>
+                    <Footer />
                 </SidebarInset>
             </SidebarProvider>
         </div>

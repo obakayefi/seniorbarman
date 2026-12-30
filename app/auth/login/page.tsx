@@ -60,7 +60,7 @@ export default function Login() {
                         description: `You were applying for ${intent.eventTitle}.`,
                         action: {
                             label: "Continue Application",
-                            onClick: () => router.push(`/events/${intent.eventId}`)
+                            onClick: () => router.push(intent.publicEventUrl || `/events/${intent.eventId}`)
                         },
                         duration: 10000,
                     })

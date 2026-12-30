@@ -136,43 +136,43 @@ const AdminDashboard = () => {
         >
             {/* Admin Stats Grid - Only show for full admins */}
             {user?.role !== 'organizer' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                    <div className="bg-card text-card-foreground border border-border p-6 rounded-sm shadow-sm flex items-center gap-6">
-                        <div className="p-4 bg-orange-500/10 rounded-sm">
-                            <BarChart3 className="text-orange-500" size={32} />
+                <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4 lg:gap-6">
+                    <div className="min-h-[132px] min-w-0 bg-card text-card-foreground border border-border p-5 lg:p-6 rounded-sm shadow-sm flex items-center gap-4">
+                        <div className="shrink-0 p-3 bg-orange-500/10 rounded-sm">
+                            <BarChart3 className="text-orange-500" size={28} />
                         </div>
-                        <div>
-                            <p className="text-muted-foreground text-sm font-bold uppercase tracking-widest">Total Events</p>
+                        <div className="min-w-0">
+                            <p className="text-muted-foreground text-xs sm:text-sm font-bold uppercase tracking-[0.12em] leading-snug">Total Events</p>
                             <h3 className="text-3xl font-black text-foreground">{isLoading ? <Spinner /> : stats.totalEvents}</h3>
                         </div>
                     </div>
 
-                    <div className="bg-card text-card-foreground border border-border p-6 rounded-sm shadow-sm flex items-center gap-6">
-                        <div className="p-4 bg-blue-500/10 rounded-sm">
-                            <Users className="text-blue-500" size={32} />
+                    <div className="min-h-[132px] min-w-0 bg-card text-card-foreground border border-border p-5 lg:p-6 rounded-sm shadow-sm flex items-center gap-4">
+                        <div className="shrink-0 p-3 bg-blue-500/10 rounded-sm">
+                            <Users className="text-blue-500" size={28} />
                         </div>
-                        <div>
-                            <p className="text-muted-foreground text-sm font-bold uppercase tracking-widest">Total Accounts</p>
+                        <div className="min-w-0">
+                            <p className="text-muted-foreground text-xs sm:text-sm font-bold uppercase tracking-[0.12em] leading-snug">Total Accounts</p>
                             <h3 className="text-3xl font-black text-foreground">{isLoading ? <Spinner /> : stats.totalUsers}</h3>
                         </div>
                     </div>
 
-                    <div className="bg-card text-card-foreground border border-border p-6 rounded-sm shadow-sm flex items-center gap-6">
-                        <div className="p-4 bg-emerald-500/10 rounded-sm">
-                            <CalendarClock className="text-emerald-500" size={32} />
+                    <div className="min-h-[132px] min-w-0 bg-card text-card-foreground border border-border p-5 lg:p-6 rounded-sm shadow-sm flex items-center gap-4">
+                        <div className="shrink-0 p-3 bg-emerald-500/10 rounded-sm">
+                            <CalendarClock className="text-emerald-500" size={28} />
                         </div>
-                        <div>
-                            <p className="text-muted-foreground text-sm font-bold uppercase tracking-widest">Upcoming</p>
+                        <div className="min-w-0">
+                            <p className="text-muted-foreground text-xs sm:text-sm font-bold uppercase tracking-[0.12em] leading-snug">Upcoming</p>
                             <h3 className="text-3xl font-black text-foreground">{isLoading ? <Spinner /> : stats.upcomingEvents}</h3>
                         </div>
                     </div>
 
-                    <div className="bg-card text-card-foreground border border-border p-6 rounded-sm shadow-sm flex items-center gap-6">
-                        <div className="p-4 bg-violet-500/10 rounded-sm">
-                            <Mic2 className="text-violet-500" size={32} />
+                    <div className="min-h-[132px] min-w-0 bg-card text-card-foreground border border-border p-5 lg:p-6 rounded-sm shadow-sm flex items-center gap-4">
+                        <div className="shrink-0 p-3 bg-violet-500/10 rounded-sm">
+                            <Mic2 className="text-violet-500" size={28} />
                         </div>
-                        <div>
-                            <p className="text-muted-foreground text-sm font-bold uppercase tracking-widest">Auditions</p>
+                        <div className="min-w-0">
+                            <p className="text-muted-foreground text-xs sm:text-sm font-bold uppercase tracking-[0.12em] leading-snug">Auditions</p>
                             <h3 className="text-3xl font-black text-foreground">{isLoading ? <Spinner /> : stats.totalAuditions}</h3>
                         </div>
                     </div>

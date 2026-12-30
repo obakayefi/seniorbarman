@@ -3,7 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import Ticket from "@/models/Ticket";
 import { getUserFromCookie } from "@/lib/auth";
 
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         await connectDB();
 

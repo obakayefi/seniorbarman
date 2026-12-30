@@ -8,7 +8,6 @@ import { Loader2, Archive, History } from "lucide-react"
 import api from "@/lib/axios"
 import JSZip from 'jszip'
 import { saveAs } from 'file-saver'
-import { toJpeg } from 'html-to-image'
 import TicketPrintLayout from './TicketPrintLayout'
 
 interface TicketBatchManagerProps {
@@ -88,6 +87,7 @@ export default function TicketBatchManager({ eventId }: TicketBatchManagerProps)
                     await new Promise(resolve => setTimeout(resolve, 500))
 
                     if (printRef.current) {
+                        const { toJpeg } = await import('html-to-image')
                         const dataUrl = await toJpeg(printRef.current, {
                             quality: 0.85, 
                             backgroundColor: 'white',

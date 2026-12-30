@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { QrCode, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { format } from 'date-fns'
+import { getPublicEventUrl } from '@/lib/eventUrls'
 
 interface DownloadEventQRProps {
     event: {
@@ -46,7 +47,7 @@ export function DownloadEventQR({
         ''
 
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    const shareUrl = `${origin}/events/${event._id}`
+    const shareUrl = `${origin}${getPublicEventUrl(event)}`
 
     const loadImage = (src: string): Promise<HTMLImageElement> => {
         return new Promise((resolve, reject) => {

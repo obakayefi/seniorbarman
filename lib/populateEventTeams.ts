@@ -45,6 +45,19 @@ export async function populateTeamsForEvents<T = any>(events: T): Promise<T> {
         checkField(evt.awayTeam);
     }
 
+    // Also check for raw ObjectIds in the event objects directly (when populate didn't expand them)
+    for (const evt of eventList) {
+        if (!evt || evt.type !== "sports") continue;
+        const rawHomeTeam = evt.homeTeam;
+        const rawAwayTeam = evt.awayTeam;
+        if (mongoose.Types.ObjectId.isValid(rawHomeTeam)) {
+            objectIdsToFetch.add(rawHomeTeam.toString());
+        }
+        if (mongoose.Types.ObjectId.isValid(rawAwayTeam)) {
+            objectIdsToFetch.add(rawAwayTeam.toString());
+        }
+    }
+
     const teamMapById = new Map<string, any>();
     const teamMapByName = new Map<string, any>();
 
@@ -84,9 +97,17 @@ export async function populateTeamsForEvents<T = any>(events: T): Promise<T> {
             if (field.name) return field;
             if (field._id) {
                 const found = teamMapById.get(field._id.toString());
-                return found || field;
+                // Always return object with name property - fallback to ObjectId string if team not found
+                return found || { _id: field._id.toString(), name: field._id.toString() };
             }
-            return field;
+            // Handle Mongoose ObjectId directly (not a string)
+            if (mongoose.Types.ObjectId.isValid(field.toString())) {
+                const strId = field.toString();
+                const found = teamMapById.get(strId);
+                return found || { _id: strId, name: strId };
+            }
+            // Fallback for any other object - ensure it has a name property
+            return { _id: field._id?.toString() || 'unknown', name: field.name || field.toString?.() || 'Unknown Team' };
         }
         if (typeof field === "string") {
             const trimmed = field.trim();
@@ -97,7 +118,8 @@ export async function populateTeamsForEvents<T = any>(events: T): Promise<T> {
             const foundByName = teamMapByName.get(trimmed.toLowerCase());
             return foundByName || { _id: trimmed, name: trimmed };
         }
-        return field;
+        // Primitive fallback
+        return { _id: String(field), name: String(field) };
     };
 
     for (const evt of eventList) {

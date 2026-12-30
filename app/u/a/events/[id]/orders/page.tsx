@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -13,87 +13,101 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, ColumnDef } from "@/components/ui/data-table";
-import { paginateArray } from "@/lib/pagination";
 import { toast } from "sonner";
 import api from "@/lib/axios";
+
+function formatDateOrFallback(value: unknown, pattern: string) {
+  if (value == null || value === "") return "Date unavailable";
+  const date = value instanceof Date ? value : new Date(value as string | number);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : format(date, pattern);
+}
 
 export default function EventTicketOrdersPage() {
   const params = useParams();
   const eventId = params.id as string;
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [data, setData] = useState<any>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "pending" | "failed">("all");
   const [generatingRef, setGeneratingRef] = useState<string | null>(null);
 
-  // Pagination state
+  // Pagination is server-side so each request only returns the current page.
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
+  const requestId = useRef(0);
+  const loadedDataForEvent = useRef<string | null>(null);
 
-  const fetchOrders = async () => {
-    setLoading(true);
+  const fetchOrders = useCallback(async (showInitialLoader = false) => {
+    const currentRequestId = ++requestId.current;
+    if (showInitialLoader) setLoading(true);
+    else setRefreshing(true);
+    setLoadError(null);
     try {
-      const res = await api.get(`/admin/events/${eventId}/orders`);
+      const query = new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+        status: statusFilter,
+        search: searchTerm.trim(),
+      });
+      const res = await api.get(`/admin/events/${eventId}/orders?${query.toString()}`);
       if (res.data.success) {
-        setData(res.data);
+        if (requestId.current === currentRequestId) {
+          setData(res.data);
+          loadedDataForEvent.current = eventId;
+        }
       } else {
-        toast.error("Failed to fetch ticket orders");
+        throw new Error("Failed to fetch ticket orders");
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.error || "Error loading ticket orders");
+      if (requestId.current === currentRequestId) {
+        const message = err.response?.data?.error || err.message || "Error loading ticket orders";
+        setLoadError(message);
+        toast.error(message);
+      }
     } finally {
-      setLoading(false);
+      if (requestId.current === currentRequestId) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, [eventId, page, limit, statusFilter, searchTerm]);
 
   useEffect(() => {
-    if (eventId) fetchOrders();
-  }, [eventId]);
-
-  // Reset pagination when search or filter changes
-  useEffect(() => {
-    setPage(1);
-  }, [searchTerm, statusFilter]);
+    if (!eventId) return;
+    const showInitialLoader = loadedDataForEvent.current !== eventId;
+    if (showInitialLoader) {
+      setData(null);
+      setLoading(true);
+      setPage(1);
+    }
+    const timer = window.setTimeout(() => void fetchOrders(showInitialLoader), searchTerm ? 250 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      requestId.current += 1;
+    };
+  }, [eventId, fetchOrders, searchTerm]);
 
   const handleGenerateTickets = async (reference: string) => {
     setGeneratingRef(reference);
     try {
-      const res = await api.get(`/ticket-order?reference=${reference}`);
-      if (res.data.createdTickets || res.status === 200) {
+      const res = await api.get(`/ticket-order?reference=${encodeURIComponent(reference)}`);
+      if (res.status === 202 && res.data.processing) {
+        toast.info("Ticket generation is still processing. Refresh shortly to check its status.");
+      } else if (res.status === 200 && Array.isArray(res.data.createdTickets) && res.data.createdTickets.length > 0) {
         toast.success("Tickets generated successfully!");
-        fetchOrders();
+      } else {
+        toast.error("Ticket generation did not return any tickets. Check the order status and retry if needed.");
       }
+      await fetchOrders(false);
     } catch (err: any) {
       toast.error("Generation failed: " + (err.response?.data?.error || err.message));
     } finally {
       setGeneratingRef(null);
     }
   };
-
-  const filteredOrders = useMemo(() => {
-    if (!data?.orders) return [];
-    return data.orders.filter((order: any) => {
-      const matchesStatus = statusFilter === "all" || order.paymentStatus === statusFilter;
-      const searchLower = searchTerm.toLowerCase();
-
-      const userName = `${order.user?.firstName || ""} ${order.user?.lastName || ""}`.toLowerCase();
-      const userEmail = (order.user?.email || "").toLowerCase();
-      const reference = (order.reference || "").toLowerCase();
-
-      const matchesSearch =
-        userName.includes(searchLower) ||
-        userEmail.includes(searchLower) ||
-        reference.includes(searchLower);
-
-      return matchesStatus && matchesSearch;
-    });
-  }, [data?.orders, statusFilter, searchTerm]);
-
-  // Paginated data result
-  const paginatedResult = useMemo(() => {
-    return paginateArray(filteredOrders, { page, limit });
-  }, [filteredOrders, page, limit]);
 
   // Column definitions for reusable DataTable
   const columns: ColumnDef<any>[] = [
@@ -103,7 +117,7 @@ export default function EventTicketOrdersPage() {
         <div className="space-y-0.5">
           <span className="font-mono font-bold text-foreground text-xs">{order.reference}</span>
           <div className="text-[10px] text-muted-foreground font-medium">
-            {format(new Date(order.createdAt), "MMM dd, yyyy · HH:mm")}
+            {formatDateOrFallback(order.createdAt, "MMM dd, yyyy · HH:mm")}
           </div>
         </div>
       ),
@@ -126,9 +140,15 @@ export default function EventTicketOrdersPage() {
           {order.parsedTickets?.map((item: any, idx: number) => (
             <div key={idx} className="text-xs flex items-center gap-1.5">
               <span className="font-semibold text-foreground">{item.name}</span>
-              <span className="text-muted-foreground font-bold text-[11px]">x{item.quantity}</span>
+              <span className="text-muted-foreground font-bold text-[11px]">
+                {item.isCombo && Number(item.comboSize) > 1
+                  ? `${item.quantity} pack(s) · ${item.quantity * item.comboSize} passes`
+                  : `x${item.quantity}`}
+              </span>
               <span className="text-muted-foreground text-[10px]">
-                (₦{(item.price || 0).toLocaleString()})
+                {item.priceMissing
+                  ? "(price unavailable)"
+                  : `(₦${(item.price || 0).toLocaleString()}${item.isCombo && Number(item.comboSize) > 1 ? " / pack" : ""})`}
               </span>
             </div>
           ))}
@@ -136,16 +156,22 @@ export default function EventTicketOrdersPage() {
       ),
     },
     {
-      header: "Total Amount",
+      header: "Order Amount",
       cell: (order) => (
-        <span className="font-black text-sm text-emerald-600 dark:text-emerald-400">
-          ₦{(order.totalAmount || 0).toLocaleString()}
+        <span
+          title={order.totalAmountSource === "free" ? "Free order; no payment required" : order.totalAmountSource === "verified" ? "Verified payment amount" : order.totalAmountSource === "estimated" ? "Estimated from the ticket selections; verified amount is unavailable" : order.totalAmountSource === "unavailable" ? "Amount cannot be reconstructed from this legacy order" : "Expected amount from the ticket selections; payment is not confirmed"}
+          className="font-black text-sm text-emerald-600 dark:text-emerald-400"
+        >
+          {order.totalAmount == null ? "Unavailable" : `${order.totalAmountIsEstimated ? "~" : ""}₦${order.totalAmount.toLocaleString()}`}
         </span>
       ),
     },
     {
       header: "Payment Status",
       cell: (order) => {
+        if (order.paymentStatus === "success" && order.isFreeOrder) {
+          return <Badge variant="outline" className="text-sky-600 border-sky-500/30 text-[10px] font-bold py-0.5">Free</Badge>;
+        }
         if (order.paymentStatus === "success") {
           return (
             <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold py-0.5">
@@ -172,16 +198,27 @@ export default function EventTicketOrdersPage() {
       headerClassName: "text-right",
       className: "text-right",
       cell: (order) => {
-        if (order.isGenerated) {
+        const generationStatus = order.generationStatus || "pending";
+        const generationStartedAt = order.generationStartedAt ? new Date(order.generationStartedAt).getTime() : 0;
+        const isActivelyProcessing = generationStatus === "processing"
+          && generationStartedAt > 0
+          && Date.now() - generationStartedAt < 10 * 60 * 1000;
+
+        if (order.isGenerated || generationStatus === "completed") {
           return (
             <span className="inline-flex items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
               <CheckCircle className="h-3.5 w-3.5 mr-1" /> Generated
             </span>
           );
         }
+        if (isActivelyProcessing) {
+          return <span className="inline-flex items-center text-xs text-amber-600"><Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> Processing</span>;
+        }
         return (
           <div className="flex items-center justify-end gap-2">
-            <span className="text-xs text-muted-foreground">Not Generated</span>
+            <span className={`text-xs ${generationStatus === "failed" ? "text-red-500" : "text-muted-foreground"}`}>
+              {generationStatus === "failed" ? "Generation Failed" : generationStatus === "processing" ? "Processing Stale Order" : "Not Generated"}
+            </span>
             {order.paymentStatus === "success" && (
               <Button
                 size="sm"
@@ -193,7 +230,7 @@ export default function EventTicketOrdersPage() {
                 {generatingRef === order.reference ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
                 ) : (
-                  "Generate Now"
+                  generationStatus === "failed" || generationStatus === "processing" ? "Retry" : "Generate Now"
                 )}
               </Button>
             )}
@@ -215,10 +252,13 @@ export default function EventTicketOrdersPage() {
   if (!data?.event) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-background text-muted-foreground gap-4">
-        <p className="text-xl">Event not found</p>
-        <Button asChild variant="outline">
-          <Link href="/u/a/events/manage">Back to Management</Link>
-        </Button>
+        <p className="text-xl">{loadError || "Event could not be loaded"}</p>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => void fetchOrders(true)}>Retry</Button>
+          <Button asChild variant="outline">
+            <Link href="/u/a/events/manage">Back to Management</Link>
+          </Button>
+        </div>
       </div>
     );
   }
@@ -254,7 +294,7 @@ export default function EventTicketOrdersPage() {
               <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground font-medium pt-1">
                 <span className="flex items-center gap-1.5">
                   <Calendar size={14} className="text-orange-500" />
-                  {format(new Date(event.date), "EEEE, MMMM dd, yyyy")}
+                  {formatDateOrFallback(event.date, "EEEE, MMMM dd, yyyy")}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <MapPin size={14} className="text-orange-500" />
@@ -265,8 +305,8 @@ export default function EventTicketOrdersPage() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <Button variant="outline" size="sm" onClick={fetchOrders} className="h-10 px-4 font-semibold rounded-md">
-              <RefreshCw className="h-4 w-4 mr-2" /> Refresh
+            <Button variant="outline" size="sm" onClick={() => void fetchOrders(false)} disabled={refreshing} className="h-10 px-4 font-semibold rounded-md">
+              <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} /> Refresh
             </Button>
             <Button asChild size="sm" className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-10 px-4 rounded-md shadow-xs shadow-orange-500/20">
               <Link href={`/u/a/events/${eventId}/generate-wizard`}>
@@ -276,6 +316,13 @@ export default function EventTicketOrdersPage() {
           </div>
         </div>
       </div>
+
+      {loadError && (
+        <div role="alert" className="rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
+          Couldn’t refresh orders. The table may show older data. {loadError}
+          <Button variant="outline" size="sm" onClick={() => void fetchOrders(false)} className="ml-3">Retry</Button>
+        </div>
+      )}
 
       {/* Financial Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -288,10 +335,10 @@ export default function EventTicketOrdersPage() {
           </CardHeader>
           <CardContent className="p-0">
             <div className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">
-              ₦{summary.totalPaidRevenue.toLocaleString()}
+              {summary.totalPaidRevenueEstimated ? "~" : ""}₦{summary.totalPaidRevenue.toLocaleString()}
             </div>
             <p className="text-[11px] text-muted-foreground font-medium mt-1">
-              From {summary.successfulOrders} successful order(s)
+              From successful payments, including ungenerated orders
             </p>
           </CardContent>
         </Card>
@@ -306,7 +353,10 @@ export default function EventTicketOrdersPage() {
           <CardContent className="p-0">
             <div className="text-2xl sm:text-3xl font-black text-foreground">{summary.totalTicketsSold}</div>
             <p className="text-[11px] text-muted-foreground font-medium mt-1">
-              Issued across paid orders
+              Confirmed issued passes, including combo passes
+              {(summary.ungeneratedPaidPassesCount || 0) > 0 && (
+                <span className="text-amber-600 dark:text-amber-400 font-bold"> (+{summary.ungeneratedPaidPassesCount} awaiting generation)</span>
+              )}
             </p>
           </CardContent>
         </Card>
@@ -354,7 +404,7 @@ export default function EventTicketOrdersPage() {
             </CardTitle>
           </div>
           <CardDescription className="text-xs text-muted-foreground">
-            Itemized formula breakdown of ticket revenue calculated directly from completed buyer transactions.
+            Issued paid-ticket breakdown; combo pack prices are counted once per pack. Paid orders awaiting ticket generation are not listed here.
           </CardDescription>
         </CardHeader>
 
@@ -369,23 +419,21 @@ export default function EventTicketOrdersPage() {
                   </div>
                   <div className="flex justify-between text-muted-foreground text-[11px]">
                     <span>Calculation:</span>
-                    <span className="font-mono">
-                      {tier.qtySold} tickets × ₦{tier.unitPrice.toLocaleString()}
-                    </span>
+                    <span className="font-mono">{tier.qtySold} issued passes</span>
                   </div>
                 </div>
               ))}
             </div>
           ) : (
             <p className="text-xs text-muted-foreground italic">
-              No paid ticket transactions completed yet for this event.
+              No paid tickets have been issued for this event yet. Paid but ungenerated orders are excluded from this breakdown.
             </p>
           )}
 
           <div className="pt-3 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-semibold">
             <span className="text-muted-foreground">Formula:</span>
             <span className="font-mono bg-background px-4 py-2 rounded-md border text-foreground shadow-xs">
-              Total Ticket Revenue = ∑ (Paid Orders × Unit Tier Price) = <strong className="text-emerald-600 dark:text-emerald-400 font-black">₦{summary.totalPaidRevenue.toLocaleString()}</strong>
+              Total Paid Revenue = sum of verified successful order amounts = <strong className="text-emerald-600 dark:text-emerald-400 font-black">{summary.totalPaidRevenueEstimated ? "~" : ""}₦{summary.totalPaidRevenue.toLocaleString()}</strong>
             </span>
           </div>
         </CardContent>
@@ -399,7 +447,7 @@ export default function EventTicketOrdersPage() {
             <Input
               placeholder="Search by buyer name, email, or ref..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
               className="pl-9 h-10 text-xs rounded-md"
             />
           </div>
@@ -408,13 +456,13 @@ export default function EventTicketOrdersPage() {
             {(["all", "success", "pending", "failed"] as const).map((status) => (
               <button
                 key={status}
-                onClick={() => setStatusFilter(status)}
+                onClick={() => { setStatusFilter(status); setPage(1); }}
                 className={`px-3.5 py-2 rounded-md capitalize transition-colors ${statusFilter === status
-                    ? "bg-background text-foreground shadow-xs font-bold"
-                    : "text-muted-foreground hover:text-foreground"
+                  ? "bg-background text-foreground shadow-xs font-bold"
+                  : "text-muted-foreground hover:text-foreground"
                   }`}
               >
-                {status} ({status === "all" ? data?.orders?.length || 0 : data?.orders?.filter((o: any) => o.paymentStatus === status).length || 0})
+                {status} ({data?.statusCounts?.[status] || 0})
               </button>
             ))}
           </div>
@@ -423,11 +471,11 @@ export default function EventTicketOrdersPage() {
         {/* Paginated Data Table */}
         <DataTable
           columns={columns}
-          data={paginatedResult.data}
-          loading={loading}
+          data={data?.orders || []}
+          loading={refreshing}
           emptyMessage="No ticket orders found matching your criteria."
           emptyIcon={<ShoppingBag className="h-10 w-10 opacity-40" />}
-          pagination={paginatedResult.pagination}
+          pagination={data?.pagination}
           onPageChange={(p) => setPage(p)}
           onLimitChange={(l) => {
             setLimit(l);

@@ -116,7 +116,7 @@ const OrganizerDashboard = () => {
             title: "My Events",
             description: "View and manage your events",
             icon: CalendarCheck,
-            url: "/u/organizer/events/manage",
+            url: "/u/my-events",
             color: "text-emerald-500",
             bg: "bg-emerald-500/10"
         },

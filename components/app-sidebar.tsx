@@ -17,7 +17,6 @@ import { Avatar, AvatarFallback } from "./ui/avatar"
 import { NavUser } from "./ui/nav-user"
 import SidebarFooterWrap from "./ui/SidebarFooterWrap"
 import { useApp } from "@/context/AppContext"
-import Image from "next/image";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -127,8 +126,8 @@ export function AppSidebar({ groups, links }: { groups?: SidebarGroupItem[]; lin
 
   return (
     <Sidebar className={'z-100'}>
-      <SidebarHeader className="border-b border-zinc-800/60 py-4 z-50">
-        {isHuncho && (
+      {isHuncho && (
+        <SidebarHeader className="border-b border-zinc-800/60 py-4 z-50">
           <div className="px-4 z-10">
             <button
               onClick={(e) => handleDotClick(e)}
@@ -150,17 +149,9 @@ export function AppSidebar({ groups, links }: { groups?: SidebarGroupItem[]; lin
               </span>
             </button>
           </div>
-        )}
-      </SidebarHeader>
+        </SidebarHeader>
+      )}
       <SidebarContent className="sidebar-custom-scroll">
-        <div className="pt-2 pb-0 invisible p-2 bg-zinc-950 flex items-center justify-center">
-          <Link href={'/'}>
-            <div>
-              <Image src={'/logo-clear.svg'} alt='logo' height={75} width={200} />
-            </div>
-          </Link>
-        </div>
-
         {sidebarGroups.map((group, groupIdx) => (
           <SidebarGroup key={`group-${groupIdx}`} className="text-zinc-600 py-2">
             <SidebarGroupLabel className="text-zinc-500 uppercase tracking-widest text-[10px] font-extrabold px-3 mb-1.5">

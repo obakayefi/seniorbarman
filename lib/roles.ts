@@ -9,6 +9,7 @@ export const ROLES = {
     ORGANIZER:    "organizer",
     TEAM_MANAGER: "team_manager",
     BOUNCER:      "bouncer",
+    STAFF:        "staff",
     ADMIN:        "admin",
     DEV:          "dev",
 } as const;
@@ -25,8 +26,8 @@ export const ROLE_GROUPS = {
     ELEVATED:       [ROLES.ADMIN, ROLES.DEV] as Role[],
     /** admin + dev + organizer: can create and manage events */
     EVENT_CREATORS: [ROLES.ADMIN, ROLES.DEV, ROLES.ORGANIZER] as Role[],
-    /** admin + dev + bouncer: staff-level access */
-    STAFF:          [ROLES.ADMIN, ROLES.DEV, ROLES.BOUNCER] as Role[],
+    /** admin + dev + bouncer + staff: staff-level access */
+    STAFF:          [ROLES.ADMIN, ROLES.DEV, ROLES.BOUNCER, ROLES.STAFF] as Role[],
     /** organizer + team_manager: provider account types that require approval */
     PROVIDERS:      [ROLES.ORGANIZER, ROLES.TEAM_MANAGER] as Role[],
     /** All roles that can access the organizer dashboard */

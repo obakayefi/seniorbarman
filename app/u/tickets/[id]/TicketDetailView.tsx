@@ -47,7 +47,7 @@ function formatOrderTickets(ticketsData: any) {
 }
 
 export default function TicketDetailView() {
-    const [tickets, setTickets] = useState([])
+    const [tickets, setTickets] = useState<any[]>([])
     const [eventInfo, setEventInfo] = useState<any>({})
     const [ticketSummary, setTicketSummary] = useState<{}[]>([])
     const [pendingOrders, setPendingOrders] = useState<any[]>([])
@@ -214,7 +214,7 @@ export default function TicketDetailView() {
                     {/* Sport or Event Ticket Carousel */}
                     {eventInfo ? (
                         <div className="rounded-sm overflow-hidden">
-                            <TicketCarousel tickets={tickets} user={user} eventInfo={eventInfo} />
+                            <TicketCarousel tickets={tickets} user={user ?? undefined} eventInfo={eventInfo} />
                         </div>
                     ) : (
                         <div className="text-center py-20">

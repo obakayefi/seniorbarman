@@ -1,5 +1,5 @@
 import {Spinner} from "@/components/ui/spinner";
-import {TicketOperationType} from "@/app/u/a/scanner/page";
+import type { TicketOperationType } from "@/types/scanner";
 
 export const TicketOperationStatus = ({ticketOperation}: { ticketOperation: TicketOperationType }) => {
     return (

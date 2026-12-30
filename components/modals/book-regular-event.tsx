@@ -1,34 +1,33 @@
 "use client"
 import { Button } from "@/components/ui/button"
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { CheckCheckIcon, CheckCircle, CheckIcon, CircleMinus, CirclePlus, Crown, Ticket, Users } from "lucide-react"
-import { Card } from "../ui/card"
-import { ChangeEvent, useEffect, useMemo, useState } from "react"
+import { DialogContent } from "@/components/ui/dialog"
+import { Crown, Ticket } from "lucide-react"
+import { ChangeEvent, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { sanitizeTicketValue, STAND_TYPE } from "@/lib/utils"
-// import PayNow from "./pay-now"
+import { sanitizeTicketValue } from "@/lib/utils"
 import ConfirmTicketPurchase from "./confirm-purchase"
 import BuyTicket from "./buy-ticket"
 import { OnPayNow, OnFreeOrder } from "@/lib/helpers";
 import { useApp } from "@/context/AppContext";
 
 export function BookRegularEventModal({ event }: { event: any }) {
-    const [selectedTicketType, setSelectedTicketType] = useState(2)
-    const [maxTickets, setMaxTickets] = useState(400)
+    const [currentEvent, setCurrentEvent] = useState(event)
+    const [eventLoadState, setEventLoadState] = useState<"idle" | "loading" | "ready" | "error">("idle")
+    const [eventLoadError, setEventLoadError] = useState("")
+    const maxTickets = 400
 
     // Construct ticket types dynamically
-    const ticketTypes = event.ticketTypes?.map((t: any, idx: number) => {
+    type DisplayTicketType = {
+        id: number;
+        name: string;
+        price: number;
+        icon: any;
+        color: string;
+        max: number;
+        isCombo: boolean;
+        comboSize: number;
+    };
+    const ticketTypes: DisplayTicketType[] = (currentEvent.ticketTypes || []).map((t: any, idx: number) => {
         const isCombo = Boolean(t.isCombo) && Number(t.comboSize || 0) >= 2;
         const comboSize = isCombo ? Math.max(2, Number(t.comboSize) || 3) : 1;
         return {
@@ -36,27 +35,58 @@ export function BookRegularEventModal({ event }: { event: any }) {
             name: t.name,
             price: Number(t.price || 0),
             icon: idx === 1 ? Crown : Ticket,
-            color: idx === 0 ? "text-blue-500" : idx === 1 ? "text-yellow-500" : "text-orange-500",
+            color: "text-muted-foreground",
             max: 500,
             isCombo,
             comboSize
         };
-    }) || []
+    })
 
     const [payNowLoading, setPayNowLoading] = useState(false)
     const { user } = useApp()
-    const [ticketQty, setTicketQty] = useState<Record<string, number>>({});
-
-    const [ticketsToPurchase, setTicketsToPurchase] = useState(
-        [...ticketTypes].map(ticket => ({
-            id: ticket.id,
-            name: ticket.name,
-            price: ticket.price,
-            quantity: 0,
-            isCombo: ticket.isCombo,
-            comboSize: ticket.comboSize
-        }))
+    const [ticketsToPurchase, setTicketsToPurchase] = useState<any[]>(
+        []
     )
+
+    const refreshEvent = async () => {
+        setEventLoadState("loading")
+        setEventLoadError("")
+        try {
+            const response = await fetch(`/api/events/${event._id}`, { cache: "no-store" })
+            const data = await response.json()
+            if (!response.ok || !Array.isArray(data.ticketTypes)) {
+                throw new Error(data.error || "Could not load the current ticket options.")
+            }
+            const updatedEvent = { ...event, ...data }
+            const currentTypes: DisplayTicketType[] = (data.ticketTypes || []).map((t: any, idx: number) => {
+                const isCombo = Boolean(t.isCombo) && Number(t.comboSize || 0) >= 2
+                return {
+                    id: idx + 1,
+                    name: t.name,
+                    price: Number(t.price || 0),
+                    icon: idx === 1 ? Crown : Ticket,
+                    color: "text-muted-foreground",
+                    max: 500,
+                    isCombo,
+                    comboSize: isCombo ? Math.max(2, Number(t.comboSize) || 3) : 1,
+                }
+            })
+            setCurrentEvent(updatedEvent)
+            setTicketsToPurchase(currentTypes.map(ticket => ({
+                id: ticket.id,
+                name: ticket.name,
+                price: ticket.price,
+                quantity: 0,
+                isCombo: ticket.isCombo,
+                comboSize: ticket.comboSize,
+            })))
+            setModalState(0)
+            setEventLoadState("ready")
+        } catch (error: any) {
+            setEventLoadError(error?.message || "Could not load the current ticket options.")
+            setEventLoadState("error")
+        }
+    }
     const [modalState, setModalState] = useState(0)
 
     const resetForm = () => {
@@ -127,8 +157,8 @@ export function BookRegularEventModal({ event }: { event: any }) {
                     name,
                     price,
                     quantity: numericValue,
-                    isCombo: matched?.isCombo,
-                    comboSize: matched?.comboSize
+                    isCombo: matched?.isCombo ?? false,
+                    comboSize: matched?.comboSize ?? 1
                 }];
             }
         });
@@ -143,7 +173,7 @@ export function BookRegularEventModal({ event }: { event: any }) {
         const paymentPayload = {
             email: user?.email,
             amount: totalPrice,
-            eventId: event._id
+            eventId: currentEvent._id
         }
         if (totalTickets > 1) {
             setModalState(1)
@@ -151,17 +181,22 @@ export function BookRegularEventModal({ event }: { event: any }) {
             setPayNowLoading(true)
             try {
                 if (totalPrice === 0) {
-                    const result = await OnFreeOrder(ticketsToPurchase, event._id)
+                    const result = await OnFreeOrder(ticketsToPurchase, currentEvent._id)
                     if (result.success) {
                         toast.success('Tickets generated successfully!')
                         setTimeout(() => window.location.assign('/u/tickets'), 1500)
                     }
                 } else {
-                    await OnPayNow(paymentPayload, ticketsToPurchase, event._id)
+                    await OnPayNow(paymentPayload, ticketsToPurchase, currentEvent._id)
                 }
             } catch (error: any) {
                 console.error("Error creating ticket:", error)
-                toast.error(error.message || "Failed to process order. Please try again.")
+                if (String(error.message || "").toLowerCase().includes("no longer available")) {
+                    await refreshEvent()
+                    toast.error("Ticket options changed while you were booking. We refreshed them; please review your selection and try again.")
+                } else {
+                    toast.error(error.message || "Failed to process order. Please try again.")
+                }
             } finally {
                 setPayNowLoading(false)
             }
@@ -174,8 +209,27 @@ export function BookRegularEventModal({ event }: { event: any }) {
     }
 
     return (
-        <DialogContent className="sm:max-w-[650px] w-[95vw] bg-card text-card-foreground border-border rounded-sm shadow-2xl p-6 sm:p-8 overflow-hidden">
-            {modalState === 0 ? (
+        <DialogContent
+            tabIndex={-1}
+            onOpenAutoFocus={(focusEvent) => {
+                // Keep initial dialog focus off the first quantity control; keyboard users can tab to it.
+                focusEvent.preventDefault()
+                const dialog = focusEvent.currentTarget as HTMLElement
+                dialog.focus()
+                void refreshEvent()
+            }}
+            className="sm:max-w-[650px] w-[95vw] bg-card text-card-foreground border-border rounded-sm shadow-2xl p-6 sm:p-8 overflow-hidden outline-none"
+        >
+            {eventLoadState === "loading" ? (
+                <div className="py-12 text-center text-sm text-muted-foreground" role="status">Loading current ticket options…</div>
+            ) : eventLoadState === "error" ? (
+                <div className="py-8 text-center">
+                    <p className="text-sm text-muted-foreground" role="alert">{eventLoadError}</p>
+                    <Button type="button" className="mt-4 bg-orange-500 text-white hover:bg-orange-600" onClick={() => void refreshEvent()}>Try again</Button>
+                </div>
+            ) : eventLoadState === "ready" && ticketTypes.length === 0 ? (
+                <div className="py-8 text-center text-sm text-muted-foreground">Tickets are no longer available for this event.</div>
+            ) : eventLoadState === "ready" && modalState === 0 ? (
                 <BuyTicket
                     ticketsToPurchase={ticketsToPurchase}
                     loading={payNowLoading}
@@ -187,10 +241,10 @@ export function BookRegularEventModal({ event }: { event: any }) {
                     totalPrice={totalPrice}
                     ticketTypes={ticketTypes}
                 />
-            ) : modalState === 1 ? (
+            ) : eventLoadState === "ready" && modalState === 1 ? (
                 <ConfirmTicketPurchase
                     goBack={goBack}
-                    eventId={event._id}
+                    eventId={currentEvent._id}
                     redirectToPayNow={redirectToPayNowModal}
                     ticketsToPurchase={ticketsToPurchase}
                     totalPrice={totalPrice}

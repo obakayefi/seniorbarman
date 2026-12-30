@@ -38,6 +38,11 @@ const userSchema = new Schema(
   { timestamps: true }
 );
 
+// Indexes for common query patterns
+userSchema.index({ email: 1 });
+userSchema.index({ role: 1 });
+userSchema.index({ createdAt: -1 });
+
 if (mongoose.models.User) {
   delete mongoose.models.User;
 }

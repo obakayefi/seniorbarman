@@ -33,6 +33,8 @@ import EventFormBuilder, { FormField } from "./EventFormBuilder"
 
 interface EditEventFormProps {
     eventId: string
+    allowDelete?: boolean
+    returnTo?: string
 }
 
 function formatDateToInput(dateString: string) {
@@ -45,7 +47,7 @@ function formatDateToInput(dateString: string) {
     })
 }
 
-const EditEventForm = ({ eventId }: EditEventFormProps) => {
+const EditEventForm = ({ eventId, allowDelete = true, returnTo = '/u/dashboard' }: EditEventFormProps) => {
     const router = useRouter()
     const [currentEventType, setCurrentEventType] = React.useState('sports')
     const [eventDate, setEventDate] = React.useState<Date | undefined>(undefined)
@@ -53,6 +55,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
     const [dateValue, setDateValue] = React.useState<Date | undefined>(undefined)
     const [isLoading, setIsLoading] = React.useState(true)
     const [isSubmitting, setIsSubmitting] = React.useState(false)
+    const [commerceConfigLocked, setCommerceConfigLocked] = React.useState(false)
     const [homeTeam, setHomeTeam] = React.useState('')
     const [awayTeam, setAwayTeam] = React.useState('')
     const [ticketTypes, setTicketTypes] = React.useState<{name: string, price: number, isCombo?: boolean, comboSize?: number}[]>([])
@@ -92,9 +95,11 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
     React.useEffect(() => {
         const fetchEvent = async () => {
             try {
-                const res = await fetch(`/api/events/${eventId}`)
-                if (!res.ok) throw new Error("Failed to fetch event")
-                const data = await res.json()
+                const res = await fetch(`/api/events/${eventId}/edit`)
+                const payload = await res.json()
+                if (!res.ok) throw new Error(payload.error || "Failed to fetch event")
+                setCommerceConfigLocked(Boolean(payload.commerceConfigLocked))
+                const data = payload.event
 
                 setCurrentEventType(data.type)
                 setHomeTeam(data.homeTeam || '')
@@ -147,14 +152,16 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
         formData.append("eventVenue", eventVenue);
         formData.append("ctaText", ctaTextInput.value.trim() || 'Book Ticket');
         formData.append("description", eventDescription.value.trim());
-        formData.append("ticketTypes", JSON.stringify(ticketTypes));
+        if (!commerceConfigLocked) formData.append("ticketTypes", JSON.stringify(ticketTypes));
         if (eventDate) {
             formData.append("eventDate", eventDate.toISOString());
         }
 
-        formData.append("requiresApplication", String(requiresApplication));
-        formData.append("applicationFee", String(applicationFee));
-        formData.append("formFields", JSON.stringify(formFields));
+        if (!commerceConfigLocked) {
+            formData.append("requiresApplication", String(requiresApplication));
+            formData.append("applicationFee", String(applicationFee));
+            formData.append("formFields", JSON.stringify(formFields));
+        }
 
         if (currentEventType === "sports") {
             formData.append("homeTeam", homeTeam);
@@ -173,7 +180,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
             if (!res.ok) throw new Error(data.error || "Failed to update event");
 
             toast.success('🥳 Event updated successfully')
-            router.push('/u/dashboard')
+            router.push(returnTo)
         } catch (error: any) {
             console.error('Error updating form:', error)
             toast.error(error.message)
@@ -194,7 +201,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
             if (!res.ok) throw new Error(data.error || "Failed to delete event")
 
             toast.success("Event deleted successfully")
-            router.push('/u/dashboard')
+            router.push(returnTo)
         } catch (error: any) {
             console.error("Error deleting event:", error)
             toast.error(error.message)
@@ -211,6 +218,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
         <Card className="w-full sm:max-w-xl">
             <form onSubmit={onFormSubmit}>
                 <CardContent className="flex flex-col gap-4 pt-2">
+                    {commerceConfigLocked && <div className="rounded-sm border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">Ticket and application settings are locked because sales or applications have started. Event details, schedule, and banner can still be updated.</div>}
                     <div className="flex flex-col gap-2">
                         <Label className="text-muted-foreground text-xs font-black uppercase tracking-widest">Event Type</Label>
                         <Select
@@ -288,7 +296,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
                                     </Select>
                                 </div>
 
-                                <div className="flex flex-col gap-4 border-t border-border pt-4">
+                                {!commerceConfigLocked && <div className="flex flex-col gap-4 border-t border-border pt-4">
                                     <Label className="text-muted-foreground text-xs font-black uppercase tracking-widest">Ticket Stands</Label>
                                     {ticketTypes.map((ticket, index) => (
                                         <div key={index} className="flex gap-4 items-center">
@@ -316,7 +324,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
                                             />
                                         </div>
                                     ))}
-                                </div>
+                                </div>}
                             </>
                         ) : (
                             <>
@@ -368,6 +376,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
 
                         {currentEventType !== 'sports' && (
                             <>
+                                {!commerceConfigLocked && <>
                                 <div className="flex flex-col gap-4 border-t border-border pt-4">
                                     <Label className="text-muted-foreground text-xs font-black uppercase tracking-widest">Ticket Types</Label>
                                     {ticketTypes.map((ticket, index) => (
@@ -584,6 +593,7 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
                                         </div>
                                     )}
                                 </div>
+                                </>}
 
                                 <div className="flex flex-col gap-2">
                                     <Label className="text-muted-foreground text-xs font-black uppercase tracking-widest">Update Banner (Optional)</Label>
@@ -612,10 +622,10 @@ const EditEventForm = ({ eventId }: EditEventFormProps) => {
                 </CardContent>
 
                 <CardFooter className="mt-6 border-t border-border pt-6 flex justify-between items-center px-0">
-                    <DeleteConfirmModal
+                    {allowDelete && <DeleteConfirmModal
                         onConfirm={onDeleteEvent}
                         isDeleting={isSubmitting}
-                    />
+                    />}
                     <div className="flex gap-3">
                         <Button type="button" variant="ghost" onClick={() => router.back()} disabled={isSubmitting} className="rounded-sm">
                             Cancel

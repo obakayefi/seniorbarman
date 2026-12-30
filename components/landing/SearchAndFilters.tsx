@@ -11,20 +11,22 @@ const dateFilters = [
 
 interface SearchAndFiltersProps {
     onFilterChange?: (filter: string) => void;
+    onSearch?: (query: string) => void;
     activeFilter?: string;
 }
 
-export default function SearchAndFilters({ onFilterChange, activeFilter = "" }: SearchAndFiltersProps) {
+export default function SearchAndFilters({ onFilterChange, onSearch, activeFilter = "" }: SearchAndFiltersProps) {
     return (
-        <div className="w-full max-w-6xl mx-auto px-4">
+        <section aria-label="Find events" className="mx-auto w-full max-w-6xl px-4">
             {/* Search Bar Row with Date Filters inline */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="flex-1">
-                    <EventSearchBar placeholder="What are you looking for?" />
+            <div className="rounded-xl border border-border/70 bg-card/80 p-3 shadow-sm backdrop-blur sm:p-4">
+            <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:items-center">
+                <div className="min-w-0 flex-1">
+                    <EventSearchBar placeholder="Search events by name, venue, or details" onSearch={onSearch} />
                 </div>
 
                 {/* Inline Date Filter Pills */}
-                <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
+                <div className="flex items-center gap-2 overflow-x-auto scrollbar-none border-t border-border/60 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
                     {dateFilters.map((filter) => {
                         const isActive = activeFilter === filter.value;
                         return (
@@ -32,10 +34,10 @@ export default function SearchAndFilters({ onFilterChange, activeFilter = "" }: 
                                 key={filter.value}
                                 type="button"
                                 onClick={() => onFilterChange?.(filter.value)}
-                                className={`flex-shrink-0 px-4 py-3 rounded-sm text-xs font-extrabold transition-all duration-200 cursor-pointer border uppercase tracking-wider ${
+                                className={`flex-shrink-0 rounded-sm px-4 py-2.5 text-[11px] font-bold transition-all duration-200 cursor-pointer border ${
                                     isActive
-                                        ? "bg-orange-500 text-white border-orange-500 shadow-md shadow-orange-950/40"
-                                        : "bg-card text-card-foreground border-border hover:bg-muted hover:text-foreground"
+                                        ? "bg-orange-500 text-white border-orange-500 shadow-sm shadow-orange-950/20"
+                                        : "bg-background text-muted-foreground border-border hover:border-orange-300 hover:text-foreground"
                                 }`}
                             >
                                 {filter.label}
@@ -44,6 +46,7 @@ export default function SearchAndFilters({ onFilterChange, activeFilter = "" }: 
                     })}
                 </div>
             </div>
-        </div>
+            </div>
+        </section>
     );
 }

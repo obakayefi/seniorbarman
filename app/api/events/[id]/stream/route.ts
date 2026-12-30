@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { redis } from "@/lib/redis";
+import { Redis } from "@upstash/redis";
+import { connectDB } from "@/lib/mongodb";
+import { getUserFromCookie } from "@/lib/auth";
+import Event from "@/models/Event";
+import { canOperateEventScanner } from "@/lib/scannerAccess";
 
 export const dynamic = 'force-dynamic';
 
@@ -8,28 +12,32 @@ export async function GET(
     context: { params: Promise<{ id: string }> }
 ) {
     const { id } = await context.params;
+    await connectDB();
+    const user = await getUserFromCookie();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const event = await Event.findById(id).lean() as any;
+    if (!event) return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    if (!await canOperateEventScanner(user, event, "view_real_time_stats")) {
+        return NextResponse.json({ error: "You do not have permission to view live event statistics" }, { status: 403 });
+    }
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
         async start(controller) {
             // Create a dedicated Redis subscriber connection for this stream
-            const subscriber = redis.duplicate();
-            
-            // Prevent Upstash idle connection drops from crashing the Node process
-            subscriber.on('error', (err) => {
-                console.error('[Redis Subscriber Error]', err.message);
+            const subscriber = new Redis({
+                url: process.env.UPSTASH_REDIS_URL!,
+                token: process.env.UPSTASH_REDIS_TOKEN!,
             });
-            
-            // Connect and subscribe to the specific event's channel
-            await subscriber.subscribe(`event_update:${id}`);
 
-            subscriber.on("message", (channel, message) => {
-                if (channel === `event_update:${id}`) {
-                    // message is already a JSON string broadcasted by the webhook
-                    controller.enqueue(
-                        encoder.encode(`data: ${message}\n\n`)
-                    );
-                }
+            // Subscribe to the specific event's channel using Upstash's pub/sub
+            const channel = `event_update:${id}`;
+            const sub = subscriber.subscribe<string>([channel]);
+            sub.on("message", (event) => {
+                // event.message is the JSON string broadcast by the webhook
+                controller.enqueue(
+                    encoder.encode(`data: ${event.message}\n\n`)
+                );
             });
 
             // Send initial connection message
@@ -39,8 +47,7 @@ export async function GET(
 
             // Cleanup on close
             req.signal.addEventListener("abort", () => {
-                subscriber.unsubscribe(`event_update:${id}`);
-                subscriber.quit();
+                sub.unsubscribe([channel]);
                 controller.close();
             });
         },

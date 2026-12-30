@@ -8,6 +8,7 @@ import { Dialog, DialogTrigger } from "./dialog";
 import { BookRegularEventModal } from "../modals/book-regular-event";
 import Link from "next/link";
 import { Hand } from "lucide-react";
+import { getPublicEventUrl } from "@/lib/eventUrls";
 
 interface EventCardControlsProps {
     event: any;
@@ -32,9 +33,10 @@ export default function EventCardControls({ event, isAdmin, onDelete, isDeleting
         if (!user) {
             localStorage.setItem('pendingApplication', JSON.stringify({ 
                 eventId: event._id, 
+                publicEventUrl: getPublicEventUrl(event),
                 eventTitle: event.type === 'sports' ? `${event.homeTeam} vs ${event.awayTeam}` : event.title 
             }))
-            router.push(`/auth/register?redirect=/events/${event._id}`)
+            router.push(`/auth/register?redirect=${encodeURIComponent(getPublicEventUrl(event))}`)
             return;
         }
         router.push(`/u/events/${event._id}/apply`)
