@@ -439,6 +439,10 @@ export const sitemap = {
         dashboard: "/u/bouncer/dashboard",
         scanner: "/u/a/scanner",
     },
+    staff: {
+        dashboard: "/u/bouncer/dashboard",
+        scanner: "/u/a/scanner",
+    },
     organizer: {
         dashboard: "/u/organizer/dashboard",
         createEvent: "/u/organizer/events/create",
