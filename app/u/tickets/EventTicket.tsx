@@ -1,15 +1,11 @@
 "use client"
-import { MdStadium } from "react-icons/md"
-import { BsFillCalendarDateFill } from "react-icons/bs";
-import { FaClock, FaTrashCan } from "react-icons/fa6";
-import Image from "next/image";
+import { FaTrashCan } from "react-icons/fa6";
 import Link from "next/link";
-import { CLUBS, extractTicketStatus, formatTime, giveLogo } from "@/lib/utils";
 import { toast } from "sonner";
 import api from "@/lib/axios";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CalendarDays, MapPin, ArrowUpRight } from "lucide-react";
 
-const EventTicket = ({ event, summary }: { event: any, summary: any }) => {
+const EventTicket = ({ event }: { event: any }) => {
     // Don't render if event is null or missing ID
     if (!event || !event._id) {
         return null;
@@ -51,17 +47,6 @@ const EventTicket = ({ event, summary }: { event: any, summary: any }) => {
                 </section>
 
                 <div className="p-6 bg-muted/20 border-t border-red-500/10 space-y-4">
-                    {event?.transformedSummary?.length > 0 && (
-                        <section className={'flex items-center flex-wrap gap-2 justify-center opacity-40'}>
-                            {event?.transformedSummary.map((t: any) => (
-                                <div key={t.name} className='text-center bg-background border border-border px-4 py-2 rounded-sm flex-1 min-w-[100px]'>
-                                    <h4 className='text-muted-foreground text-[9px] font-black uppercase tracking-widest mb-1'>{t.name}</h4>
-                                    <span className='text-xl font-black text-foreground'>{t.value}</span>
-                                </div>
-                            ))}
-                        </section>
-                    )}
-
                     <button
                         onClick={handleDeleteOrphaned}
                         className="w-full flex items-center justify-center gap-2 py-3 bg-red-600 hover:bg-red-700 text-white rounded-sm font-black uppercase text-[10px] tracking-widest transition-all duration-300 shadow-lg shadow-red-900/20"
@@ -74,149 +59,65 @@ const EventTicket = ({ event, summary }: { event: any, summary: any }) => {
         );
     }
 
+    if (event.type !== "sports" && event.type !== "event") return null;
+
+    const title = event.type === "sports"
+        ? `${event.homeTeam?.name || event.homeTeam} vs ${event.awayTeam?.name || event.awayTeam}`
+        : event.title || 'Untitled Event';
+    const dateValue = event.date ? new Date(event.date) : null;
+    const formattedEventDate = dateValue && !Number.isNaN(dateValue.getTime())
+        ? new Intl.DateTimeFormat('en-NG', { weekday: 'short', day: 'numeric', month: 'short' }).format(dateValue)
+        : null;
+    const venue = typeof event.venue === 'string' ? event.venue.trim() : '';
+
     return (
-        <>
-            {event.type === "sports" ? (
-                <Link href={`/u/tickets/${event._id}`}>
-                    <div
-                        className='group border border-border hover:border-orange-500/50 hover:bg-muted/20 cursor-pointer duration-300 bg-card flex flex-col rounded-sm shadow-sm overflow-hidden min-h-[350px] relative'>
-                        {event.hasPendingOrders && (
-                            <div className="bg-red-600/90 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 flex items-center justify-center gap-2 shadow-inner w-full">
-                                <AlertTriangle size={14} />
-                                Ungenerated Orders Available
-                            </div>
-                        )}
-                        <section className="flex justify-between border-b border-border p-4 px-6 bg-muted/30">
-                            <div className="flex items-center gap-2 text-muted-foreground group-hover:text-foreground transition-colors">
-                                <BsFillCalendarDateFill className="text-orange-500/60" />
-                                <h3 className="text-xs font-black uppercase tracking-widest">{event?.date ? new Date(event.date).toLocaleDateString('en-GB') : 'N/A'}</h3>
-                            </div>
-                            <div className="flex items-center gap-2 text-muted-foreground group-hover:text-foreground transition-colors">
-                                <h3 className="text-xs font-black uppercase tracking-widest">{formatTime(event?.time)}</h3>
-                                <FaClock className="text-orange-500/60" />
-                            </div>
-                        </section>
+        <Link
+            href={`/u/tickets/${event._id}`}
+            aria-label={`View tickets for ${title}`}
+            className="group relative isolate block rounded-xl p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+        >
+            <div aria-hidden="true" className="absolute inset-1.5 translate-x-1.5 translate-y-1.5 rounded-xl border border-orange-500/20 bg-zinc-900/90 transition-transform duration-300 motion-reduce:transition-none [@media(hover:hover)]:group-hover:translate-x-2 [@media(hover:hover)]:group-hover:translate-y-2" />
+            <div className="relative flex min-h-[200px] flex-col justify-between overflow-hidden rounded-xl border border-white/15 bg-zinc-950 transition-[border-color,transform] duration-300 motion-reduce:transition-none [@media(hover:hover)]:group-hover:-translate-y-0.5 [@media(hover:hover)]:group-hover:border-orange-400/50">
+                <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-cover bg-center transition-transform duration-700 motion-reduce:transition-none [@media(hover:hover)]:group-hover:scale-105"
+                    style={{ backgroundImage: `url(${event.image || "/header-bg.png"})` }}
+                />
+                <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/35 to-black/95" />
 
-                        <section className='flex items-center justify-center gap-4 py-8 px-6 flex-1'>
-                            <div className="flex flex-col items-center gap-3 flex-1">
-                                <div className="p-2 bg-muted rounded-sm border border-border">
-                                    <Image
-                                        src={event.homeTeam?.logo || giveLogo(event.homeTeam)}
-                                        className={'w-10 h-10 object-contain'}
-                                        width={75}
-                                        alt="logo"
-                                        height={100}
-                                    />
-                                </div>
-                                <h2 className='text-sm sm:text-base font-black text-foreground text-center leading-tight tracking-tight'>{event.homeTeam?.name ?? event.homeTeam}</h2>
-                            </div>
+                <span className="absolute left-4 top-4 z-10 rounded-full border border-white/20 bg-black/35 px-2.5 py-1 text-[8px] font-black uppercase tracking-[0.18em] text-white/90 backdrop-blur-md">
+                    {event.type === 'sports' ? 'Football match' : 'Event'}
+                </span>
 
-                            <div className="flex flex-col items-center gap-1">
-                                <span className='text-[10px] font-black text-orange-500/40 uppercase tracking-[0.3em]'>VS</span>
-                            </div>
+                <div className="relative z-10 space-y-2.5 p-4 pt-12">
+                    <h2 className="line-clamp-2 text-xl font-black leading-tight tracking-tight text-white sm:text-2xl">
+                        {title}
+                    </h2>
 
-                            <div className="flex flex-col items-center gap-3 flex-1">
-                                <div className="p-2 bg-muted rounded-sm border border-border">
-                                    <Image src={event.awayTeam?.logo || giveLogo(event.awayTeam)} className={'w-10 h-10 object-contain'} width={75} alt="logo"
-                                        height={100} />
-                                </div>
-                                <h2 className='text-sm sm:text-base font-black text-foreground text-center leading-tight tracking-tight'>{event.awayTeam?.name ?? event.awayTeam}</h2>
-                            </div>
-                        </section>
-
-                        <div className="flex flex-col gap-4 p-6 bg-muted/10 border-t border-border">
-                            {event?.transformedSummary?.length > 0 ? (
-                                <section className={'flex items-center flex-wrap gap-2 justify-center'}>
-                                    {event?.transformedSummary.map((t: any) => {
-                                        return (
-                                            <div key={t.name} className='text-center bg-background border border-border px-4 py-2 rounded-sm flex-1 min-w-[100px]'>
-                                                <h4 className='text-muted-foreground text-[9px] font-black uppercase tracking-widest mb-1'>{t.name}</h4>
-                                                <span className='text-xl font-black text-foreground'>{t.value}</span>
-                                            </div>
-                                        )
-                                    })}
-                                </section>
-                            ) : (
-                                <div className="text-center py-2 bg-red-500/5 border border-red-500/10 rounded-sm">
-                                    <h2 className="text-sm font-black text-red-500/60 uppercase tracking-widest">No Tickets Purchased</h2>
-                                </div>
+                    {(formattedEventDate || venue) && (
+                        <div className="grid grid-cols-2 gap-2 border-t border-dashed border-white/30 pt-2.5 text-[10px] font-semibold text-white/80 sm:gap-3 sm:text-[11px]">
+                            {formattedEventDate && (
+                                <span className="flex min-w-0 items-center gap-2">
+                                    <CalendarDays size={13} className="shrink-0 text-orange-400" />
+                                    <span className="truncate">{formattedEventDate}</span>
+                                </span>
                             )}
-
-                            <div className="text-center flex items-center justify-center gap-3 pt-4 border-t border-border group-hover:bg-orange-500/10 transition-all duration-500 -m-6 mt-2 p-4 px-6">
-                                <MdStadium size={20} className="text-orange-500" />
-                                <h3 className="text-xs font-black text-muted-foreground uppercase tracking-[0.15em] line-clamp-1">{event.venue}</h3>
-                            </div>
-                        </div>
-                    </div>
-                </Link>
-            ) : event.type === "event" ? (
-                <Link href={`/u/tickets/${event._id}`} className="overflow-hidden ">
-
-                    <div
-                        className='group relative border border-border hover:border-orange-500/50 cursor-pointer duration-500 flex flex-col rounded-sm overflow-hidden min-h-[350px] shadow-sm z-0'
-                        style={{
-                            backgroundImage: `url(${event.image || 'https://www.vibe.com/wp-content/uploads/2023/10/GettyImages-1502049780.jpg?w=1024'})`,
-                            backgroundSize: 'cover',
-                            backgroundPosition: 'center'
-                        }}
-                    >
-                        {/* Gradient Overlay */}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black via-zinc-950/80 to-zinc-900/40 group-hover:via-zinc-950/70 transition-all duration-500 z-0" />
-
-                        {/* Content */}
-                        <div className="relative z-10 flex flex-col h-full justify-between flex-1">
-                            {event.hasPendingOrders && (
-                                <div className="bg-red-600/90 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 flex items-center justify-center gap-2 shadow-inner w-full mb-0 border-b border-red-700">
-                                    <AlertTriangle size={14} />
-                                    Ungenerated Orders Available
-                                </div>
+                            {venue && (
+                                <span className="flex min-w-0 items-center gap-2 sm:justify-end">
+                                    <MapPin size={13} className="shrink-0 text-orange-400" />
+                                    <span className="truncate">{venue}</span>
+                                </span>
                             )}
-                            <section className="flex justify-between items-center backdrop-blur-md bg-black/40 p-4 px-6 border-b rounded-t-sm border-white/5">
-                                <div className="flex items-center gap-2 text-zinc-300">
-                                    <BsFillCalendarDateFill className="text-orange-500" size={14} />
-                                    <h3 className="text-[10px] font-black uppercase tracking-widest">{event?.date ? new Date(event.date).toLocaleDateString('en-GB') : 'N/A'}</h3>
-                                </div>
-                                <div className="flex items-center gap-2 text-zinc-300">
-                                    <h3 className="text-[10px] font-black uppercase tracking-widest">{formatTime(event?.time)}</h3>
-                                    <FaClock className="text-orange-500" size={14} />
-                                </div>
-                            </section>
-
-                            <section className='flex flex-col items-center justify-center gap-4 py-8 px-6 flex-1'>
-                                <span className="text-orange-500 text-[8px] font-black uppercase tracking-[0.4em] mb-[-10px]">Official Pass</span>
-                                <h2 className='text-2xl lg:text-3xl font-black text-white text-center leading-tight tracking-tighter drop-shadow-2xl'>
-                                    {event.type === 'sports' ? `${event.homeTeam?.name || event.homeTeam} vs ${event.awayTeam?.name || event.awayTeam}` : event.title}
-                                </h2>
-                            </section>
-
-                            <div className="flex flex-col gap-6 p-6 pb-0">
-                                {event?.transformedSummary?.length > 0 ? (
-                                    <section className="grid w-full grid-cols-2 gap-2">
-                                        {event?.transformedSummary.map((t: any) => {
-                                            return (
-                                                <div key={t.name} className='text-center bg-zinc-950/60 backdrop-blur-xl border border-white/10 p-3 rounded-sm shadow-xl min-w-0'>
-                                                    <h4 className='text-zinc-300 text-[9px] font-black uppercase tracking-widest mb-1 truncate'>{t.name}</h4>
-                                                    <span className='text-xl font-black text-white'>{t.value} <span className="text-[9px] font-semibold text-zinc-400">owned</span></span>
-                                                </div>
-                                            )
-                                        })}
-                                    </section>
-                                ) : (
-                                    <div className="text-center py-3 bg-red-500/10 backdrop-blur-md border border-red-500/20 rounded-sm">
-                                        <h2 className="text-[10px] font-black text-red-400 uppercase tracking-widest">No Tickets Purchased</h2>
-                                    </div>
-                                )}
-
-                                <div className="text-center flex items-center justify-center gap-2 bg-black/60 backdrop-blur-md p-4 px-6 border-t border-white/5 group-hover:border-orange-500/30 transition-all rounded-b-sm duration-500 -mx-6 mt-4">
-                                    <MdStadium size={18} className="text-orange-500" />
-                                    <h3 className="text-[10px] font-black text-zinc-300 uppercase tracking-[0.2em] line-clamp-1">{event.venue}</h3>
-                                </div>
-                            </div>
                         </div>
-                    </div>
-                </Link>
-            ) : null}
-        </>
+                    )}
+
+                    <span className="inline-flex w-full items-center justify-between rounded-lg border border-orange-300/30 bg-orange-500 px-3 py-2.5 text-[9px] font-black uppercase tracking-[0.18em] text-white transition-colors [@media(hover:hover)]:group-hover:bg-orange-400 sm:w-auto sm:min-w-36">
+                        View tickets
+                        <ArrowUpRight size={15} />
+                    </span>
+                </div>
+            </div>
+        </Link>
     )
 }
 

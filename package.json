@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "migrate:event-staff": "node scripts/migrate-event-staff-assignments.mjs"
   },
   "dependencies": {
     "@heroui/button": "^2.2.29",

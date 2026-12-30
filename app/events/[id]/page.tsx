@@ -20,10 +20,12 @@ import { BookEventModal } from '@/components/modals/book-event'
 import { ApplyEventModal } from '@/components/modals/apply-event-modal'
 import { HunchoRoleChecker } from '@/lib/helpers'
 import { ShareEventModal } from '@/components/modals/share-event-modal'
+import { getEventIdFromRouteSegment, getPublicEventUrl } from '@/lib/eventUrls'
 
 function PublicEventDetailContent() {
     const params = useParams()
-    const id = params.id as string
+    const routeSegment = params.id as string
+    const id = getEventIdFromRouteSegment(routeSegment)
     const searchParams = useSearchParams()
     const { user } = useApp()
     const router = useRouter()
@@ -98,9 +100,10 @@ function PublicEventDetailContent() {
             // Store intent and redirect to login/register
             localStorage.setItem('pendingApplication', JSON.stringify({ 
                 eventId: id, 
+                publicEventUrl: getPublicEventUrl(event),
                 eventTitle: event.type === 'sports' ? `${event.homeTeam?.name || event.homeTeam} vs ${event.awayTeam?.name || event.awayTeam}` : event.title 
             }))
-            router.push(`/auth/register?redirect=/events/${id}`)
+            router.push(`/auth/register?redirect=${encodeURIComponent(getPublicEventUrl(event))}`)
             return;
         }
         router.push(`/u/events/${id}/apply`)

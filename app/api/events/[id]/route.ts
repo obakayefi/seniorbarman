@@ -5,6 +5,11 @@ import Event from "@/models/Event";
 import Team from "@/models/Team";
 import cloudinary from "@/lib/cloudinary";
 import { populateTeamsForEvents } from "@/lib/populateEventTeams";
+import Ticket from "@/models/Ticket";
+import TicketOrder from "@/models/TicketOrder";
+import EventApplication from "@/models/EventApplication";
+import { ROLE_GROUPS } from "@/lib/roles";
+import { canEditEventFields } from "@/lib/scannerAccess";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -25,7 +30,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     try {
         const { id } = await params;
         await connectDB();
+        const existingEvent = await Event.findById(id);
+        if (!existingEvent) {
+            return NextResponse.json({ error: "Event not found" }, { status: 404 });
+        }
+
+        const user = await getUserFromCookie();
+        if (!user || !await canEditEventFields(user, existingEvent)) {
+            return NextResponse.json({ error: "Forbidden: You do not have permission to edit this event" }, { status: 403 });
+        }
+
         const formData = await req.formData();
+        const isOwnerOrElevated = ROLE_GROUPS.ELEVATED.includes(user.role as any)
+            || existingEvent.createdBy?.toString() === user.id;
+        if (!isOwnerOrElevated && ["ticketTypes", "requiresApplication", "applicationFee", "formFields"].some((key) => formData.has(key))) {
+            const [paidOrder, paidTicket, application] = await Promise.all([
+                TicketOrder.exists({ event: id, paymentStatus: "success" }),
+                Ticket.exists({ event: id, "payment.status": "success" }),
+                EventApplication.exists({ event: id }),
+            ]);
+            if (paidOrder || paidTicket || application) {
+                return NextResponse.json({ error: "Ticket and application settings are locked after sales or applications begin." }, { status: 409 });
+            }
+        }
 
         const title = formData.get("eventTitle") as string;
         const type = formData.get("eventType") as string;
@@ -53,16 +80,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             if (formFieldsStr) formFields = JSON.parse(formFieldsStr);
         } catch (e) {
             console.error("Failed to parse formFields:", e);
-        }
-
-        const existingEvent = await Event.findById(id);
-        if (!existingEvent) {
-            return NextResponse.json({ error: "Event not found" }, { status: 404 });
-        }
-
-        const user = await getUserFromCookie();
-        if (!user || (user.role !== 'admin' && user.role !== 'dev' && existingEvent.createdBy?.toString() !== user.id)) {
-            return NextResponse.json({ error: "Forbidden: You do not have permission to edit this event" }, { status: 403 });
         }
 
         let imageUrl = existingEvent.image;

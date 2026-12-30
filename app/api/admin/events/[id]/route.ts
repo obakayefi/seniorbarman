@@ -11,6 +11,14 @@ import { getUserFromCookie } from "@/lib/auth";
 import { ROLES, ROLE_GROUPS } from "@/lib/roles";
 import { hasManagerAccessToTeams } from "@/services/teamService";
 import { populateTeamsForEvents } from "@/lib/populateEventTeams";
+import {
+    isAttendeeTicket,
+    isPaidSoldTicket,
+    isPreGeneratedTicket,
+    normalizeLeanTicket,
+    summarizePaidTickets,
+} from "@/lib/ticketSales";
+import { summarizePaidOrderRevenue, summarizeUngeneratedPaidOrders } from "@/lib/ticketOrderMetrics";
 
 export const dynamic = 'force-dynamic';
 
@@ -56,79 +64,65 @@ export async function GET(
             }
         }
 
-        // Fetch all tickets for this event
-        const tickets = await Ticket.find({ event: id })
-            .populate('createdBy', 'firstName lastName email')
-            .sort({ createdAt: -1 })
-            .lean();
+        // Fetch all event tickets once so we can separate:
+        // - paidTickets: confirmed revenue-bearing sold tickets (for sales breakdown)
+        // - attendeeTickets: all active attendees (paid, free, granted, and scanned gate tickets)
+        // - tickets: all confirmed tickets with normalized `stand`/`price` for printable stock tools
+        const [rawEventTickets, allEventOrders] = await Promise.all([
+            Ticket.find({ event: id })
+                .populate('createdBy', 'firstName lastName email')
+                .sort({ createdAt: -1 })
+                .lean(),
+            TicketOrder.find({ event: id })
+                .select('tickets paymentStatus amountKobo currency reference isGenerated generationStatus')
+                .lean(),
+        ]);
 
-        // Calculate ticket statistics
-        const totalGeneratedTickets = tickets.length;
+        const successfulOrders = allEventOrders.filter((o: any) => o.paymentStatus === 'success');
+        const nonPaidOrderReferences = new Set<string>(
+            allEventOrders
+                .filter((o: any) => o.paymentStatus !== 'success' && o.reference)
+                .map((o: any) => String(o.reference))
+        );
 
-        // ── Calculate accurate successful sales count and revenue from TicketOrders ──
-        const successfulOrders = await TicketOrder.find({ event: id, paymentStatus: 'success' }).lean() as any[];
-        let successfulSoldCount = 0;
-        let successfulRevenue = 0;
+        const normalizedTickets = rawEventTickets.map(normalizeLeanTicket);
+        const confirmedTickets = normalizedTickets.filter((t) => t.payment?.status === 'success');
+        const paidTickets = confirmedTickets.filter((t) => isPaidSoldTicket(t, nonPaidOrderReferences));
+        const attendeeTickets = confirmedTickets.filter((t) => isAttendeeTicket(t, nonPaidOrderReferences));
+        const preGeneratedStockCount = confirmedTickets.filter(isPreGeneratedTicket).length;
 
-        successfulOrders.forEach((order: any) => {
-            const ticketsData = order.tickets;
-            if (!ticketsData) return;
-            if (Array.isArray(ticketsData)) {
-                ticketsData.forEach((item: any) => {
-                    const qty = Number(item.quantity) || 0;
-                    const price = Number(item.price) || 0;
-                    successfulSoldCount += qty;
-                    successfulRevenue += qty * price;
-                });
-            } else {
-                Object.entries(ticketsData).forEach(([key, val]: [string, any]) => {
-                    if (typeof val === 'number') {
-                        successfulSoldCount += val;
-                    } else {
-                        const qty = Number(val?.quantity || val?.qty || 1);
-                        const price = Number(val?.price || 0);
-                        successfulSoldCount += qty;
-                        successfulRevenue += qty * price;
-                    }
-                });
-            }
-        });
+        const paidTicketStats = summarizePaidTickets(paidTickets);
+        const paidOrderRevenue = summarizePaidOrderRevenue(successfulOrders);
+        const ungeneratedStats = summarizeUngeneratedPaidOrders(successfulOrders);
+        const { totalTicketsSold: successfulSoldCount } = paidTicketStats;
 
-        // If there are no TicketOrders yet, check if there are direct tickets with successful payment
-        if (successfulSoldCount === 0) {
-            const paidTickets = tickets.filter(t => t.payment?.status === 'success' || t.generatedBy === 'online-sale');
-            if (paidTickets.length > 0) {
-                successfulSoldCount = paidTickets.length;
-                successfulRevenue = paidTickets.reduce((sum, t) => sum + (t.price || 0), 0);
-            }
-        }
-
-        // Count by stand/category
-        const categoryBreakdown: Record<string, number> = {};
-        let checkedInCount = 0;
-
-        tickets.forEach(ticket => {
-            const stand = ticket.stand || "Regular";
-            categoryBreakdown[stand] = (categoryBreakdown[stand] || 0) + 1;
-
-            if (ticket.checkInLogs && ticket.checkInLogs.length > 0) {
-                if (ticket.isInside) checkedInCount++;
-            }
-        });
+        const attendeeCount = attendeeTickets.length;
+        const checkedInCount = attendeeTickets.filter((t) => Boolean(t.isInside)).length;
+        const checkedOutCount = attendeeTickets.filter(
+            (t) => !t.isInside && Array.isArray(t.checkInLogs) && t.checkInLogs.length > 0
+        ).length;
 
         const stats = {
             totalTickets: successfulSoldCount,
-            totalGeneratedTickets,
+            totalGeneratedTickets: rawEventTickets.length,
+            preGeneratedStockCount,
             successfulSoldCount,
-            totalRevenue: successfulRevenue,
+            issuedPaidTicketRevenue: paidTicketStats.totalPaidRevenue,
+            ungeneratedPaidOrdersCount: ungeneratedStats.ungeneratedPaidOrdersCount,
+            ungeneratedPaidPassesCount: ungeneratedStats.ungeneratedPaidPassesCount,
+            ungeneratedPaidRevenue: ungeneratedStats.ungeneratedPaidRevenue,
+            attendeeCount,
+            totalRevenue: paidOrderRevenue.totalPaidRevenue,
+            totalRevenueEstimated: paidOrderRevenue.estimated,
             checkedInCount,
-            checkInRate: successfulSoldCount > 0
-                ? Math.min(100, (checkedInCount / successfulSoldCount) * 100)
-                : (totalGeneratedTickets > 0 ? Math.min(100, (checkedInCount / totalGeneratedTickets) * 100) : 0),
-            categoryBreakdown: Object.entries(categoryBreakdown).map(([name, count]) => ({
+            checkedOutCount,
+            checkInRate: attendeeCount > 0
+                ? Math.min(100, (checkedInCount / attendeeCount) * 100)
+                : 0,
+            categoryBreakdown: paidTicketStats.tierBreakdown.map(({ name, qtySold, totalRevenue }) => ({
                 name,
-                count,
-                revenue: tickets.filter(t => (t.stand || "Regular") === name).reduce((s, t) => s + (t.price || 0), 0)
+                count: qtySold,
+                revenue: totalRevenue,
             }))
         };
 
@@ -142,17 +136,18 @@ export async function GET(
 
             // Force cast to number to avoid NaN/string concat bugs
             const applicationFee = Number(event.applicationFee) || 0;
+            const legacyFeeKobo = Math.round(applicationFee * 100);
             const paidApps = applications.filter((a: any) => a.paymentStatus === 'paid');
             const freeApps = applications.filter((a: any) => a.paymentStatus === 'free');
             const unpaidApps = applications.filter((a: any) => a.paymentStatus === 'unpaid');
 
-            // Sum actual amountPaid per application.
-            // Fall back to event.applicationFee for legacy records created before amountPaid was tracked.
-            const applicationRevenue = paidApps.reduce((sum: number, a: any) => {
+            // Align with lib/eventRevenue.ts: prefer expectedAmountKobo, then amountPaid, then legacy applicationFee.
+            const applicationRevenue = paidApps.reduce((sumKobo: number, a: any) => {
+                const expectedKobo = Number(a.expectedAmountKobo);
+                if (Number.isSafeInteger(expectedKobo) && expectedKobo >= 0) return sumKobo + expectedKobo;
                 const amountPaid = Number(a.amountPaid) || 0;
-                const paid = amountPaid > 0 ? amountPaid : applicationFee;
-                return sum + paid;
-            }, 0);
+                return sumKobo + (amountPaid > 0 ? Math.round(amountPaid * 100) : legacyFeeKobo);
+            }, 0) / 100;
 
             appStats = {
                 totalApplications: applications.length,
@@ -179,7 +174,8 @@ export async function GET(
         return NextResponse.json({
             success: true,
             event,
-            tickets,
+            tickets: confirmedTickets,
+            attendeeTickets,
             stats,
             appStats,
             financials: {

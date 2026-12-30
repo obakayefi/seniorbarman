@@ -2,14 +2,15 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Download, Printer, Share2, Mail, Trash2, AlertCircle, Loader2, ExternalLink, Ticket as TicketIcon, Copy, Check } from 'lucide-react';
 import { useQRCode } from "next-qrcode";
-import { extractTicketStatus, formattedDate, formatTime, formatEventTime, getBaseUrl, giveLogo } from "@/lib/utils";
+import { extractTicketStatus, formattedDate, formatTime, formatEventTime, getBaseUrl, getTeamLogo, getTeamName } from "@/lib/utils";
 import Image from 'next/image';
 import Link from 'next/link';
 import { MdStadium } from "react-icons/md";
 import { FaClock } from "react-icons/fa6";
 import { BsFillCalendarDateFill } from "react-icons/bs";
-import { toPng } from 'html-to-image';
+// import { toPng } from 'html-to-image'; // Dynamic import in downloadPDF
 import { useApp } from '@/context/AppContext';
+import { TicketData, EventData } from "@/types/event";
 import { toast } from 'sonner';
 import {
     Dialog,
@@ -26,9 +27,9 @@ import { HunchoRoleChecker } from '@/lib/helpers';
 import ComboDeckView from './ComboDeckView';
 
 interface TicketCarouselProps {
-    tickets: any[];
-    eventInfo: any;
-    user?: any;
+    tickets: TicketData[];
+    eventInfo: EventData;
+    user?: { firstName?: string; lastName?: string; role?: string };
 }
 
 export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarouselProps) {
@@ -62,7 +63,7 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
             const isComboTicket = (ticket.isCombo || isEventCombo) && ticket.comboGroupId;
 
-            if (isComboTicket) {
+            if (isComboTicket && ticket.comboGroupId) {
                 if (!comboMap[ticket.comboGroupId]) {
                     comboMap[ticket.comboGroupId] = [];
                 }
@@ -180,6 +181,8 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
         setIsDownloading(true);
         try {
+            // Dynamic import to avoid loading heavy library on initial page load
+            const { toPng } = await import('html-to-image');
             const dataUrl = await toPng(ticketRef.current, {
                 cacheBust: true,
                 pixelRatio: 2,
@@ -217,8 +220,8 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                 body: JSON.stringify({
                     recipientEmail: emailAddress,
                     ticketId: currentTicket._id || 'N/A',
-                    eventTitle: (eventInfo?.homeTeam?.name || eventInfo?.homeTeam)
-                        ? `${eventInfo.homeTeam?.name || eventInfo.homeTeam} vs ${eventInfo.awayTeam?.name || eventInfo.awayTeam}`
+                    eventTitle: eventInfo?.homeTeam
+                        ? `${getTeamName(eventInfo.homeTeam)} vs ${getTeamName(eventInfo.awayTeam)}`
                         : eventInfo?.title,
                     eventDate: new Date(eventInfo?.date).toDateString(),
                     eventTime: formatEventTime(eventInfo?.date),
@@ -309,7 +312,7 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
 
     return (
-        <div className="flex flex-col items-center w-full max-w-3xl mx-auto px-4">
+        <div className="flex flex-col items-center w-full max-w-2xl mx-auto px-2 sm:px-4">
             {/* Top-Level Single vs Combo View Mode Toggle (shown when user has both, or has combos) */}
             {(hasCombos && hasSingles) && (
                 <div className="flex items-center justify-center mb-6">
@@ -391,7 +394,7 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
 
                     {/* Breadcrumb */}
                     <div className="w-full text-center text-muted-foreground text-xs sm:text-sm mb-6 px-2">
-                        <span className="hidden sm:inline">My Tickets › {eventInfo?.homeTeam ? `${eventInfo.homeTeam?.name || eventInfo.homeTeam} vs ${eventInfo.awayTeam?.name || eventInfo.awayTeam}` : eventInfo?.title} › </span><span className="text-foreground">Pass {currentIndex + 1} of {totalTickets}</span>
+                        <span className="hidden sm:inline">My Tickets › {eventInfo?.homeTeam ? `${getTeamName(eventInfo.homeTeam)} vs ${getTeamName(eventInfo.awayTeam)}` : eventInfo?.title} › </span><span className="text-foreground">Pass {currentIndex + 1} of {totalTickets}</span>
                     </div>
 
                     {/* Ticket Type Filter (shown for single tickets) */}
@@ -428,10 +431,13 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                     )}
 
             {/* Main Ticket Card */}
-            <div ref={ticketRef} className="w-full bg-card border border-border rounded-sm p-4 sm:p-6 mb-6 shadow-sm">
+            <div className="relative isolate w-full mb-5 [perspective:1200px]">
+                <div aria-hidden="true" className="absolute inset-x-3 top-2 bottom-0 translate-y-2 rotate-[1.8deg] rounded-md border border-orange-500/20 bg-card/70 shadow-lg" />
+                <div aria-hidden="true" className="absolute inset-x-1.5 top-1 bottom-0 translate-y-1 -rotate-[1deg] rounded-md border border-border bg-card/90 shadow-md" />
+                <div ref={ticketRef} className="relative w-full rounded-md border border-border bg-card p-3 shadow-xl sm:p-5">
                 {/* Event Header */}
-                <div className="mb-4 sm:mb-6">
-                    <div className="flex justify-between items-center mb-2">
+                <div className="mb-3 sm:mb-4">
+                    <div className="flex justify-between items-center mb-1">
                         <p className="text-orange-500 text-[10px] sm:text-sm font-bold uppercase tracking-widest">
                             {eventInfo?.type === 'sports' ? 'Matchday Pass' : 'Event Pass'}
                         </p>
@@ -439,43 +445,43 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                     </div>
 
                     {eventInfo?.homeTeam ? (
-                        <div className="flex items-center justify-center gap-4 sm:gap-8 my-4 sm:my-6">
-                            <div className="flex flex-col items-center gap-2 flex-1">
+                        <div className="flex items-center justify-center gap-4 sm:gap-8 my-3 sm:my-4">
+                            <div className="flex flex-col items-center gap-1.5 flex-1">
                                 <Image
-                                    className="w-12 h-12 sm:w-16 sm:h-16 object-contain"
-                                    src={eventInfo.homeTeam?.logo || giveLogo(eventInfo.homeTeam)}
-                                    alt={eventInfo.homeTeam?.name || eventInfo.homeTeam}
+                                    className="w-10 h-10 sm:w-12 sm:h-12 object-contain"
+                                    src={getTeamLogo(eventInfo.homeTeam)}
+                                    alt={getTeamName(eventInfo.homeTeam)}
                                     height={64}
                                     width={64}
                                 />
                                 <h2 className="text-xs sm:text-sm font-bold text-foreground text-center leading-tight">
-                                    {eventInfo.homeTeam?.name || eventInfo.homeTeam}
+                                    {getTeamName(eventInfo.homeTeam)}
                                 </h2>
                             </div>
                             <span className="text-xs sm:text-sm text-orange-500 bg-muted px-2.5 py-1 rounded-sm font-bold shrink-0">
                                 vs
                             </span>
-                            <div className="flex flex-col items-center gap-2 flex-1">
+                            <div className="flex flex-col items-center gap-1.5 flex-1">
                                 <Image
-                                    className="w-12 h-12 sm:w-16 sm:h-16 object-contain"
-                                    src={eventInfo.awayTeam?.logo || giveLogo(eventInfo.awayTeam)}
-                                    alt={eventInfo.awayTeam?.name || eventInfo.awayTeam}
+                                    className="w-10 h-10 sm:w-12 sm:h-12 object-contain"
+                                    src={getTeamLogo(eventInfo.awayTeam)}
+                                    alt={getTeamName(eventInfo.awayTeam)}
                                     height={64}
                                     width={64}
                                 />
                                 <h2 className="text-xs sm:text-sm font-bold text-foreground text-center leading-tight">
-                                    {eventInfo.awayTeam?.name || eventInfo.awayTeam}
+                                    {getTeamName(eventInfo.awayTeam)}
                                 </h2>
                             </div>
                         </div>
                     ) : (
-                        <h1 className="text-lg sm:text-2xl font-black text-foreground mb-4 sm:mb-6 leading-tight tracking-tight">
+                        <h1 className="text-lg sm:text-xl font-black text-foreground mb-3 sm:mb-4 leading-tight tracking-tight">
                             {eventInfo?.title}
                         </h1>
                     )}
 
                     {/* Variant/Ticket Number */}
-                    <div className="flex flex-col gap-6 bg-muted/30 p-4 sm:p-6 -mx-4 sm:-mx-6 border-y border-border">
+                    <div className="flex flex-col gap-3 bg-muted/30 p-3 sm:p-4 -mx-3 sm:-mx-5 border-y border-border">
                         <div className="grid grid-cols-2 gap-4 w-full">
                             <div className="flex flex-col gap-1 items-center text-center">
                                 <p className="text-muted-foreground uppercase text-[9px] sm:text-[10px] font-black tracking-widest mb-1">Date</p>
@@ -489,12 +495,12 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                             </div>
                         </div>
 
-                        <div className="flex flex-col gap-1 items-center text-center w-full pt-4 border-t border-border">
+                        <div className="flex flex-col gap-1 items-center text-center w-full pt-2.5 border-t border-border">
                             <p className="text-muted-foreground uppercase text-[9px] sm:text-[10px] font-black tracking-widest mb-1">Venue</p>
                             <p className="text-orange-500 font-black text-base sm:text-xl tracking-tight">{eventInfo?.venue}</p>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-4 w-full pt-4 border-t border-border">
+                        <div className="grid grid-cols-2 gap-4 w-full pt-2.5 border-t border-border">
                             <div className="text-center">
                                 <p className="text-muted-foreground uppercase text-[9px] sm:text-[10px] font-black tracking-widest mb-1">Gate/Type</p>
                                 <p className="text-foreground font-bold text-sm sm:text-base">{getTicketTypeName(currentTicket)}</p>
@@ -508,12 +514,27 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                                 </p>
                             </div>
                         </div>
+
+                        {(currentTicket.createdAt || currentTicket.issuedAt) && (
+                            <div className="text-center pt-2 border-t border-border">
+                                <p className="text-muted-foreground uppercase text-[9px] sm:text-[10px] font-black tracking-widest mb-0.5">Purchased</p>
+                                <p className="text-muted-foreground font-medium text-xs">
+                                    {new Date(currentTicket.createdAt || currentTicket.issuedAt).toLocaleString('en-GB', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                    })}
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </div>
 
                 {/* QR Code */}
-                <div className="flex justify-center mb-6">
-                    <div className="bg-white p-6 rounded-lg">
+                <div className="flex justify-center mb-3">
+                    <div className="bg-white p-3 rounded-lg shadow-inner">
                         <QRImage
                             text={`${getBaseUrl()}/tickets/p/${currentTicket.checkInToken}`}
                             options={{
@@ -522,7 +543,7 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                                 errorCorrectionLevel: 'M',
                                 margin: 2,
                                 scale: 4,
-                                width: 280,
+                                width: 216,
                                 color: {
                                     dark: '#f97316',
                                     light: '#FFF',
@@ -533,8 +554,8 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                 </div>
 
                 {/* Scans Remaining */}
-                <div className="text-center mb-6">
-                    <p className="text-orange-500 font-semibold text-lg">
+                <div className="text-center mb-3">
+                    <p className="text-orange-500 font-semibold text-base">
                         {status_notCheckedIn ? `Ready to Scan` : status_checkedIn ? 'Scanned' : 'Expired'}
                     </p>
                     <p className="text-muted-foreground text-sm uppercase">Single Entry Pass</p>
@@ -557,11 +578,12 @@ export default function TicketCarousel({ tickets, eventInfo, user }: TicketCarou
                 </div> */}
 
                 {/* Present at Gate Button */}
-                <button className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-3 sm:py-4 rounded-sm mt-4 sm:mt-6 flex items-center justify-center gap-2 transition-colors text-sm sm:text-base">
+                <button className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-2.5 sm:py-3 rounded-sm mt-3 sm:mt-4 flex items-center justify-center gap-2 transition-colors text-sm">
                     <MdStadium size={20} />
                     PRESENT AT GATE
                 </button>
                 <p className="text-center text-muted-foreground text-xs mt-2">Do not share this code. Expires after final scan.</p>
+                </div>
             </div>
 
             {/* Navigation Controls */}

@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { PixelActionButton } from "@/components/ui/pixel-action-button"
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
@@ -850,7 +851,7 @@ const CreateEventForm = () => {
                         {!formFilled && (
                             <span className="text-xs text-muted-foreground hidden sm:block">Fill all required fields to continue</span>
                         )}
-                        <Button
+                        <PixelActionButton
                             className={cn(
                                 "flex items-center gap-2 font-black px-7 rounded-sm text-sm transition-all duration-200",
                                 formFilled && !isLoading
@@ -861,7 +862,7 @@ const CreateEventForm = () => {
                             type="submit"
                         >
                             {isLoading ? <><Spinner /> Creating...</> : <>Create Event <ArrowRight size={15} /></>}
-                        </Button>
+                        </PixelActionButton>
                     </div>
                 </div>
             </form>

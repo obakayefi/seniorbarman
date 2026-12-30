@@ -133,6 +133,16 @@ EventSchema.virtual("tickets", {
     foreignField: "event",
 })
 
+// Indexes for common query patterns
+EventSchema.index({ date: 1 });
+EventSchema.index({ type: 1 });
+EventSchema.index({ isEnded: 1 });
+EventSchema.index({ isArchived: 1 });
+EventSchema.index({ createdBy: 1 });
+EventSchema.index({ createdAt: -1 });
+EventSchema.index({ type: 1, date: 1 });
+EventSchema.index({ isEnded: 1, isArchived: 1, date: 1 });
+
 // Force delete model to prevent caching issues in dev
 if (mongoose.models.Event) {
     delete mongoose.models.Event;

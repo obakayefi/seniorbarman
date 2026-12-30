@@ -23,6 +23,7 @@ import {
     QrCode
 } from "lucide-react"
 import { DownloadEventQR } from '@/components/features/download-event-qr'
+import { getPublicEventUrl } from '@/lib/eventUrls'
 
 interface ShareEventModalProps {
     isOpen: boolean
@@ -51,7 +52,7 @@ export function ShareEventModal({ isOpen, onClose, event }: ShareEventModalProps
 
     // Determine the shareable public landing page link
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    const shareUrl = `${origin}/events/${event._id}`
+    const shareUrl = `${origin}${getPublicEventUrl(event)}`
 
     const handleCopy = async () => {
         try {
@@ -66,7 +67,7 @@ export function ShareEventModal({ isOpen, onClose, event }: ShareEventModalProps
 
     const handleWhatsAppShare = () => {
         const text = encodeURIComponent(
-            `Check out ${eventTitle} on SeniorBarman!\nVenue: ${event.venue || 'TBA'}\nSecure your spot here: ${shareUrl}`
+            `Check out ${eventTitle} on SeniorBarman! \n \nVenue: ${event.venue || 'TBA'} \n \nSecure your spot here: ${shareUrl}`
         )
         window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank')
     }

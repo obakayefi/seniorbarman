@@ -4,8 +4,11 @@ import Ticket from "@/models/Ticket";
 import User from "@/models/User";
 import Event from "@/models/Event";
 import { PrepareEventStats } from "@/lib/utils";
-import { redis } from "@/lib/redis";
+import { redis, scanStats, batchPublisher } from "@/lib/redis";
 import { getUserFromCookie } from "@/lib/auth";
+import { isScannerGated, getScannerGateError } from "@/lib/scannerGate";
+import { canOperateEventScanner } from "@/lib/scannerAccess";
+import { canAdmitTicket, ticketAccessError } from "@/lib/ticketAccess";
 
 type Params = {
     params: Promise<{ hashToken: string }>
@@ -13,6 +16,14 @@ type Params = {
 
 export async function POST(req: Request, { params }: Params) {
     try {
+        // Scanner gate: if SUBSCRIBE env var is set, scanner operations are disabled
+        if (isScannerGated()) {
+            return NextResponse.json(
+                { error: getScannerGateError() },
+                { status: 403 }
+            );
+        }
+
         await connectDB()
         User.init(); // Prevents Next.js 15 from tree-shaking the User model before .populate()
 
@@ -21,6 +32,41 @@ export async function POST(req: Request, { params }: Params) {
         const { eventId } = body;
 
         const user = await getUserFromCookie();
+
+        if (!hashToken) {
+            return NextResponse.json(
+                { error: "Invalid hash token" },
+                { status: 400 }
+            )
+        }
+
+        let ticket = await Ticket.findOne({ checkInToken: hashToken }).populate({ path: "event", populate: [{ path: "homeTeam" }, { path: "awayTeam" }] }).populate("createdBy").populate("voidedBy", "firstName lastName")
+
+        if (!ticket) {
+            return NextResponse.json(
+                { error: "Ticket not found" },
+                { status: 404 }
+            );
+        }
+
+        if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        const eventRecord = await Event.findById(ticket.event?._id || ticket.event).lean() as any;
+        if (!eventRecord) return NextResponse.json({ error: "Ticket event no longer exists" }, { status: 404 });
+        if (!await canOperateEventScanner(user, eventRecord, "validate_tickets")) {
+            return NextResponse.json({ error: "Not authorized to validate tickets for this event" }, { status: 403 });
+        }
+
+        // Validate the selected event before returning any ticket state.
+        if (!eventId || ticket.event?._id?.toString() !== eventId) {
+            return NextResponse.json(
+                { error: "Event Mismatch", details: { message: "This ticket is registered for a different event.", ticketStatus: "Invalid Event", ticket } },
+                { status: 400 }
+            );
+        }
+
+        if (!canAdmitTicket(ticket)) {
+            return NextResponse.json({ error: ticketAccessError(ticket), details: { message: ticketAccessError(ticket) } }, { status: 400 });
+        }
 
         const gateAction = {
             action: "exit",
@@ -31,38 +77,6 @@ export async function POST(req: Request, { params }: Params) {
         }
 
         //  console.log({hashToken, gateAction})
-
-        if (!hashToken) {
-            return NextResponse.json(
-                { error: "Invalid hash token" },
-                { status: 400 }
-            )
-        }
-
-        let ticket = await Ticket.findOne({ checkInToken: hashToken }).populate({ path: "event", populate: [{ path: "homeTeam" }, { path: "awayTeam" }] }).populate("createdBy")
-
-        if (!ticket) {
-            return NextResponse.json(
-                { error: "Ticket not found" },
-                { status: 404 }
-            );
-        }
-
-        // Validation: Event Mismatch
-        if (eventId && ticket.event?._id?.toString() !== eventId) {
-            return NextResponse.json(
-                {
-                    error: "Event Mismatch",
-                    details: {
-                        message: "This ticket is registered for a different event.",
-                        suggestion: "Ensure you have selected the correct event in the scanner deployment menu.",
-                        ticketStatus: "Invalid Event",
-                        ticket: ticket
-                    }
-                },
-                { status: 400 }
-            );
-        }
 
         // Validation: Cannot check out if not checked in
         if (!ticket.isInside) {
@@ -81,13 +95,46 @@ export async function POST(req: Request, { params }: Params) {
             );
         }
 
-        ticket.isInside = false;
-        ticket.checkInLogs.push(gateAction)
-        await ticket.save()
+        const updatedTicket = await Ticket.findOneAndUpdate(
+            { _id: ticket._id, isInside: true, isVoided: { $ne: true } },
+            { $set: { isInside: false }, $push: { checkInLogs: gateAction } },
+            { new: true }
+        ).populate({ path: "event", populate: [{ path: "homeTeam" }, { path: "awayTeam" }] }).populate("createdBy");
+        if (!updatedTicket) {
+            return NextResponse.json({ error: "Ticket changed during scan. Rescan to refresh its status." }, { status: 409 });
+        }
+        ticket = updatedTicket;
 
-        // Fetch event tickets and calculate stats
-        const ticketsForEvent = await Ticket.find({ event: ticket.event })
-        const eventTicketStats = PrepareEventStats(ticketsForEvent);
+        // Use atomic Redis counters instead of fetching all tickets
+        const stand = ticket.stand || "General";
+        await scanStats.incrementCheckOut(ticket.event._id.toString(), stand);
+
+        // Get fast stats from Redis (fallback to PrepareEventStats if needed)
+        let eventTicketStats: any;
+        const redisStats = await scanStats.getStats(ticket.event._id.toString());
+        if (redisStats) {
+            // Convert Redis stats to PrepareEventStats format
+            const standBreakdown: Record<string, { inside: number; outside: number; total: number }> = {};
+            for (const [standName, data] of Object.entries(redisStats.standBreakdown)) {
+                const inside = data.checkIns - data.checkOuts;
+                standBreakdown[standName] = {
+                    inside: Math.max(0, inside),
+                    outside: Math.max(0, data.checkOuts),
+                    total: data.checkIns
+                };
+            }
+            eventTicketStats = {
+                totalPeopleInside: redisStats.inside,
+                totalPeopleOutside: redisStats.checkOuts,
+                totalTicketsBought: redisStats.checkIns + redisStats.checkOuts,
+                totalPeopleCheckedIn: redisStats.checkIns,
+                standBreakdown
+            };
+        } else {
+            // Fallback: compute from DB
+            const ticketsForEvent = await Ticket.find({ event: ticket.event });
+            eventTicketStats = PrepareEventStats(ticketsForEvent);
+        }
 
         const payload = {
             type: "new_scan",
@@ -103,12 +150,8 @@ export async function POST(req: Request, { params }: Params) {
         };
 
         try {
-            const publishPromise = redis.publish(`event_update:${ticket.event._id.toString()}`, JSON.stringify(payload));
-            const timeoutPromise = new Promise((_, reject) => 
-                setTimeout(() => reject(new Error("Redis broadcast timeout exceeded (5s)")), 5000)
-            );
-            
-            await Promise.race([publishPromise, timeoutPromise]);
+            // Use batch publisher for better throughput
+            await batchPublisher.publish(`event_update:${ticket.event._id.toString()}`, JSON.stringify(payload));
         } catch (pubErr: any) {
              console.error("Non-fatal: Failed to broadcast check-out to Live Dashboard", pubErr);
              await import('@/lib/errorLogger').then(m => m.logSilentError(
@@ -132,3 +175,4 @@ export async function POST(req: Request, { params }: Params) {
         )
     }
 }
+

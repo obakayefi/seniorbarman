@@ -54,7 +54,11 @@ export async function POST(
         }
 
         const existing = await EventApplication.findOne({ event: id, user: user.id });
-        const applicationFee = event.applicationFee || 0;
+        const applicationFee = Number(event.applicationFee) || 0;
+        const expectedAmountKobo = Math.round(applicationFee * 100);
+        if (!Number.isSafeInteger(expectedAmountKobo) || expectedAmountKobo < 0) {
+            return NextResponse.json({ error: "Application fee is invalid" }, { status: 400 });
+        }
         const isFree = applicationFee === 0;
 
         if (existing && existing.paymentStatus !== "unpaid") {
@@ -75,7 +79,8 @@ export async function POST(
                 },
                 body: JSON.stringify({
                     email: user.email,
-                    amount: applicationFee * 100,
+                    amount: expectedAmountKobo,
+                    currency: "NGN",
                     metadata: {
                         type: "event_application",
                         eventId: id,
@@ -101,6 +106,7 @@ export async function POST(
         let application;
         if (existing) {
             existing.paymentRef = reference;
+            existing.expectedAmountKobo = expectedAmountKobo;
             await existing.save();
             application = existing;
         } else {
@@ -110,6 +116,7 @@ export async function POST(
                 status: initialStatus,
                 paymentStatus,
                 paymentRef: reference,
+                expectedAmountKobo,
             });
         }
 

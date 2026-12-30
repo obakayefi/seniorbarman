@@ -10,7 +10,7 @@ export async function GET(req: Request) {
         await connectDB();
         const user = await getUserFromCookie();
 
-        if (!user || (user.role !== "admin" && user.role !== "dev" && user.role !== "super_admin")) {
+        if (!user || (user.role !== "admin" && user.role !== "dev")) {
             return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
         }
 

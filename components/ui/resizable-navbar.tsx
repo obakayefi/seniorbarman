@@ -231,15 +231,23 @@ export const NavbarLogo = () => {
   return (
     <a
       href="/"
-      className="relative z-20 flex flex-col items-center space-x-2 px-2 py-1 text-sm font-normal text-black"
+      aria-label="Senior Barman home"
+      className="relative z-20 flex items-center px-2 py-1"
     >
       <img
-        src="/logo-clear.svg"
-        alt="logo"
-        width={150}
-        height={150}
+        src="/logo-lockup-light.png"
+        alt="Senior Barman"
+        width={170}
+        height={25}
+        className="h-6 w-auto dark:hidden"
       />
-      {/* <span className="font-medium text-white text-[8px] tracking-[7] dark:text-white">ENTERTAINMENT</span> */}
+      <img
+        src="/logo-lockup-dark.png"
+        alt="Senior Barman"
+        width={170}
+        height={25}
+        className="hidden h-6 w-auto dark:block"
+      />
     </a>
   );
 };

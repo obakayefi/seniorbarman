@@ -11,7 +11,7 @@ export default function EventsPage() {
     const [events, setEvents] = useState<any[]>([]);
     const [loadingEvents, setLoadingEvents] = useState(true);
     const [coverImage, setCoverImage] = useState(
-        "linear-gradient(to left, rgba(0,0,0,0.001), rgba(0,0,0,0.001)), url('/premium_event_crowd.png')"
+        "url('/events-concert-stage.png')"
     );
 
     useEffect(() => {
@@ -34,17 +34,18 @@ export default function EventsPage() {
 
     return (
         <section className="flex flex-col gap-2 bg-background min-h-screen text-foreground transition-colors">
-            <div className="relative h-[45vh] lg:h-[50vh] overflow-x-hidden text-white">
+            <div className="relative h-[min(620px,72svh)] min-h-[440px] overflow-hidden text-white lg:min-h-[500px]">
                 {/* background image */}
                 <div
-                    className="absolute inset-0 bg-cover h-full bg-bottom bg-no-repeat z-0"
+                    className="absolute inset-0 z-0 h-full bg-cover bg-[center_58%] bg-no-repeat"
                     style={{
                         backgroundImage: coverImage,
                     }}
                 />
 
                 {/* gradient overlay */}
-                <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent z-10" />
+                <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/90 via-black/65 to-black/15" />
+                <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/40 via-transparent to-black/10" />
 
                 {/* content */}
                 <div className="relative z-20 flex py-16 max-w-7xl mx-auto w-full px-6 h-full items-center">
@@ -52,7 +53,7 @@ export default function EventsPage() {
                 </div>
             </div>
 
-            <section className="lg:pb-16 pb-8 flex flex-col w-full mt-6">
+            <section id="events-list" className="scroll-mt-6 lg:pb-16 pb-8 flex flex-col w-full mt-6">
                 <div className="max-w-7xl mx-auto w-full px-6">
                     <h3 className="text-2xl font-extrabold flex items-center uppercase gap-2 py-6 text-foreground border-b border-border mb-8">
                         <span className="text-orange-500">

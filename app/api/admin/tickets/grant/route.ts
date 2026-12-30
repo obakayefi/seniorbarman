@@ -11,6 +11,79 @@ import { ROLES, ROLE_GROUPS } from "@/lib/roles";
 import Event from "@/models/Event";
 import { hasManagerAccessToTeams } from "@/services/teamService";
 
+// Helper to validate ticket type against event
+function validateTicketType(event: any, stand: string, price: number) {
+    const ticketType = event.ticketTypes?.find((tt: any) => 
+        tt.name === stand && tt.isActive !== false
+    );
+    
+    if (!ticketType) {
+        return { valid: false, error: `Invalid ticket type: "${stand}" not found for this event` };
+    }
+    
+    if (ticketType.price !== Number(price)) {
+        return { valid: false, error: `Price mismatch: expected ${ticketType.price}, got ${price}` };
+    }
+    
+    return { valid: true, ticketType };
+}
+
+// Helper to check capacity
+async function checkCapacity(eventId: string, ticketTypeName: string, requestedQuantity: number) {
+    // Count existing tickets for this event and ticket type
+    const existingCount = await Ticket.countDocuments({
+        event: eventId,
+        stand: ticketTypeName,
+        isVoided: { $ne: true },
+        $or: [
+            { "payment.status": "success" },
+            { accessSource: { $in: ["grant", "complimentary"] } },
+            { "payment.reference": { $regex: "^ADMIN-GRANT-" } },
+        ]
+    });
+    
+    // Find the ticket type to get max capacity
+    const event = await Event.findById(eventId).select("ticketTypes").lean() as any;
+    const ticketType = event?.ticketTypes?.find((tt: any) => tt.name === ticketTypeName);
+    const maxCapacity = ticketType?.max || 0;
+    
+    const available = maxCapacity - existingCount;
+    
+    if (available < requestedQuantity) {
+        return { 
+            ok: false, 
+            available, 
+            maxCapacity, 
+            used: existingCount,
+            error: `Insufficient capacity: ${requestedQuantity} requested, only ${available} available (max: ${maxCapacity}, used: ${existingCount})` 
+        };
+    }
+    
+    return { ok: true, available, maxCapacity, used: existingCount };
+}
+
+// Helper to check for duplicate grants (same user, event, stand within time window)
+async function checkDuplicateGrant(userId: string, eventId: string, stand: string) {
+    const recentCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000); // 24 hours
+    
+    const recentGrants = await Ticket.find({
+        createdBy: userId,
+        event: eventId,
+        stand: stand,
+        createdAt: { $gte: recentCutoff },
+        "payment.reference": { $regex: "^ADMIN-GRANT-" }
+    }).select("_id createdAt").lean();
+    
+    if (recentGrants.length > 0) {
+        return {
+            isDuplicate: true,
+            recentGrants: recentGrants.map(t => ({ id: t._id, createdAt: t.createdAt }))
+        };
+    }
+    
+    return { isDuplicate: false };
+}
+
 export async function POST(req: Request) {
     try {
         await connectDB();
@@ -22,7 +95,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        const { userId, eventId, stand, price, quantity, holderName } = await req.json();
+        const { userId, eventId, stand, price, quantity, holderName, skipDuplicateCheck } = await req.json();
 
         if (!userId || !eventId || !quantity || price === undefined) {
             return NextResponse.json(
@@ -31,16 +104,23 @@ export async function POST(req: Request) {
             );
         }
 
+        // Fetch event for validation
+        const event = await Event.findById(eventId).lean() as any;
+        if (!event) {
+            return NextResponse.json({ error: "Event not found" }, { status: 404 });
+        }
+
+        // Authorization check for all roles
+        const isElevated = ROLE_GROUPS.ELEVATED.includes(user.role as any);
+        const isOrganizer = event.createdBy?.toString() === user.id;
+        let isManager = false;
+        
         if (user.role === ROLES.TEAM_MANAGER) {
-            const event = await Event.findById(eventId).lean() as any;
-            if (!event) {
-                return NextResponse.json({ error: "Event not found" }, { status: 404 });
-            }
-            const isOwner = event.createdBy?.toString() === user.id;
-            const isManager = await hasManagerAccessToTeams(user.id, [event.homeTeam?.toString(), event.awayTeam?.toString()]);
-            if (!isOwner && !isManager) {
-                return NextResponse.json({ error: "Forbidden: You are not authorized for this event" }, { status: 403 });
-            }
+            isManager = await hasManagerAccessToTeams(user.id, [event.homeTeam?.toString(), event.awayTeam?.toString()]);
+        }
+        
+        if (!isElevated && !isOrganizer && !isManager) {
+            return NextResponse.json({ error: "Forbidden: You are not authorized for this event" }, { status: 403 });
         }
 
         const numQuantity = Number(quantity);
@@ -49,6 +129,44 @@ export async function POST(req: Request) {
                 { error: "Quantity must be between 1 and 100" },
                 { status: 400 }
             );
+        }
+
+        const finalStand = stand || "Regular";
+        const finalPrice = Number(price);
+
+        // 1. Validate ticket type exists and price matches
+        const ticketTypeValidation = validateTicketType(event, finalStand, finalPrice);
+        if (!ticketTypeValidation.valid) {
+            return NextResponse.json({ error: ticketTypeValidation.error }, { status: 400 });
+        }
+
+        // 2. Check capacity
+        const capacityCheck = await checkCapacity(eventId, finalStand, numQuantity);
+        if (!capacityCheck.ok) {
+            return NextResponse.json({ 
+                error: capacityCheck.error,
+                details: {
+                    available: capacityCheck.available,
+                    maxCapacity: capacityCheck.maxCapacity,
+                    used: capacityCheck.used,
+                    requested: numQuantity
+                }
+            }, { status: 400 });
+        }
+
+        // 3. Check for duplicate grants (unless explicitly skipped)
+        if (!skipDuplicateCheck) {
+            const duplicateCheck = await checkDuplicateGrant(userId, eventId, finalStand);
+            if (duplicateCheck.isDuplicate) {
+                return NextResponse.json({ 
+                    error: "Potential duplicate grant detected",
+                    details: {
+                        message: "This user already received tickets for this event and ticket type within the last 24 hours",
+                        recentGrants: duplicateCheck.recentGrants,
+                        suggestion: "Set skipDuplicateCheck=true to proceed anyway"
+                    }
+                }, { status: 409 });
+            }
         }
 
         const batchId = crypto.randomUUID();
@@ -64,14 +182,16 @@ export async function POST(req: Request) {
                 checkInToken,
                 event: eventId,
                 createdBy: userId,
-                stand: stand || "Regular",
-                price: Number(price),
+                stand: finalStand,
+                price: finalPrice,
                 ticketNumber: `${eventId.toString().slice(-4)}-${Date.now().toString().slice(-6)}-${uniqueSuffix}`,
                 payment: {
-                    status: "success",
+                    status: "not_required",
                     reference: `ADMIN-GRANT-${batchId}`,
-                    authorizationUrl: "N/A",
+                    authorizationUrl: "N/A"
                 },
+                accessSource: "grant",
+                generatedBy: "admin-grant",
                 holderName: holderName || "Guest",
                 batchId,
                 isInside: false,
@@ -104,8 +224,14 @@ export async function POST(req: Request) {
                 recipientUserId: userId,
                 eventId,
                 quantity: numQuantity,
-                stand,
-                totalPrice: numQuantity * Number(price)
+                stand: finalStand,
+                price: finalPrice,
+                totalPrice: numQuantity * finalPrice,
+                ticketTypeId: ticketTypeValidation.ticketType?._id,
+                capacityCheck: {
+                    available: capacityCheck.available,
+                    maxCapacity: capacityCheck.maxCapacity
+                }
             }
         });
 
@@ -114,6 +240,11 @@ export async function POST(req: Request) {
             message: `Successfully granted ${numQuantity} ticket(s)`,
             tickets: _createdTickets,
             batchId,
+            capacityInfo: {
+                remaining: capacityCheck.available - numQuantity,
+                maxCapacity: capacityCheck.maxCapacity,
+                used: capacityCheck.used + numQuantity
+            }
         }, { status: 201 });
 
     } catch (error: any) {

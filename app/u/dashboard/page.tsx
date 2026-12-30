@@ -32,6 +32,10 @@ const UserDashboard = () => {
       router.push(sitemap.bouncer.dashboard)
       return
     }
+    if (user.role === 'staff') {
+      router.push(sitemap.staff.dashboard)
+      return
+    }
     if (user.role === 'team_manager') {
       router.push('/u/tm/dashboard')
       return

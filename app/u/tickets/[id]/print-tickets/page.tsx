@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { toPng } from "html-to-image";
 import Ticket from "@/app/u/tickets/Ticket";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
@@ -10,8 +9,9 @@ import { sitemap } from "@/lib/utils";
 import { CalendarPlus } from "lucide-react";
 import api from "@/lib/axios";
 import JSZip from "jszip";
+import { TicketData } from "@/types/event";
 
-function chunkArray(arr: any[], size: number) {
+function chunkArray(arr: TicketData[], size: number) {
     const chunks = [];
     for (let i = 0; i < arr.length; i += size) {
         chunks.push(arr.slice(i, i + size));
@@ -19,13 +19,13 @@ function chunkArray(arr: any[], size: number) {
     return chunks;
 }
 
-export default function PrintTicketsPage({ params }: { params: any }) {
+export default function PrintTicketsPage({ params }: { params: Promise<{ id: string }> }) {
     const router = useRouter();
-    const _params: any = React.use(params);
-    const ref = useRef(null);
+    const _params = React.use(params);
+    const ref = useRef<HTMLDivElement>(null);
 
-    const [tickets, setTickets] = useState<any[]>([]);
-    const [batches, setBatches] = useState<any[][]>([]);
+    const [tickets, setTickets] = useState<TicketData[]>([]);
+    const [batches, setBatches] = useState<{ stand: string; tickets: TicketData[] }[]>([]);
     const [currentBatch, setCurrentBatch] = useState(0);
 
     // Fetch tickets for this event
@@ -43,11 +43,11 @@ export default function PrintTicketsPage({ params }: { params: any }) {
     // Prepare batches when tickets load
     useEffect(() => {
         if (tickets.length > 0) {
-            const uniqueStands = Array.from(new Set(tickets.map((t: any) => t.stand || "Regular")));
-            const grouped: { stand: string; tickets: any[] }[] = [];
+            const uniqueStands = Array.from(new Set(tickets.map((t) => t.stand || "Regular")));
+            const grouped: { stand: string; tickets: TicketData[] }[] = [];
 
             for (const stand of uniqueStands) {
-                const standTickets = tickets.filter((t: any) => (t.stand || "Regular") === stand);
+                const standTickets = tickets.filter((t) => (t.stand || "Regular") === stand);
                 const chunks = chunkArray(standTickets, 14);
                 chunks.forEach(chunk => {
                     grouped.push({ stand, tickets: chunk });
@@ -59,6 +59,7 @@ export default function PrintTicketsPage({ params }: { params: any }) {
 
     const downloadAllBatches = async () => {
         const zip = new JSZip();
+        const { toPng } = await import("html-to-image");
         const standPageCounters: Record<string, number> = {};
 
         for (let i = 0; i < batches.length; i++) {
@@ -87,8 +88,8 @@ export default function PrintTicketsPage({ params }: { params: any }) {
 
     let isAdmin = false;
 
-    const currentTicketsToRender = Array.isArray(batches[currentBatch])
-        ? batches[currentBatch]
+    const currentTicketsToRender: TicketData[] = Array.isArray(batches[currentBatch])
+        ? batches[currentBatch] as unknown as TicketData[]
         : batches[currentBatch]?.tickets || [];
 
     return (

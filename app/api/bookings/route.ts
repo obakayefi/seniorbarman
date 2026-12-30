@@ -2,17 +2,21 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Booking from "@/models/Booking"
 import Event from "@/models/Event"
-import { Resend } from "resend";
-
-const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(req: Request) {
     try {
         await connectDB();
         const { name, email, message, eventID } = await req.json()
+        if (
+            typeof name !== "string" || name.trim().length < 2 || name.length > 120 ||
+            typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
+            typeof eventID !== "string" ||
+            (message !== undefined && (typeof message !== "string" || message.length > 2000))
+        ) {
+            return NextResponse.json({ error: "Enter a valid name, email, event, and message" }, { status: 400 });
+        }
 
         const event = await Event.findById(eventID)
-        //console.log({ name, email, message })
         if (!event) return NextResponse.json(
             {
                 error: "Event not found",
@@ -21,23 +25,20 @@ export async function POST(req: Request) {
                 status: 404
             })
 
-        // const booking = await Booking.create({ name, email, message, eventID })
-
-        // await resend.emails.send({
-        //     from: "Get into Event fr kodagiwa@gmail.com",
-        //     to: process.env.ADMIN_EMAIL ?? '',
-        //     subject: `New Booking ${event.title}`,
-        //     html: `
-        //         <h3>New Booking Received</h3>
-        //         <p><b>Name:</b> ${name}</p>
-        //         <p><b>Email:</b> ${email}</p>
-        //         <p><b>Event:</b> ${event.title}</p>
-        //         <p><b>Message:</b> ${message || "No message"}</p>
-        //         `
-        // })
-
-        // return NextResponse.json({ success: true, booking })
-        return NextResponse.json({ success: true, event })
+        const booking = await Booking.create({
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            message: typeof message === "string" ? message.trim() : "",
+            eventID: event._id,
+        });
+        const { notifyAdminOfBooking } = await import("@/lib/notifications");
+        const emailSent = await notifyAdminOfBooking({
+            name: booking.name,
+            email: booking.email,
+            eventTitle: event.title || "Event",
+            message: booking.message,
+        });
+        return NextResponse.json({ success: true, booking, emailSent }, { status: 201 });
 
     } catch (error: any) {
         console.error(error)
