@@ -437,10 +437,7 @@ export const sitemap = {
     },
     bouncer: {
         dashboard: "/u/bouncer/dashboard",
-        scanner: "/u/scanner",
-    },
-    staff: {
-        dashboard: "/u/staff/dashboard",
+        scanner: "/u/a/scanner",
     },
     organizer: {
         dashboard: "/u/organizer/dashboard",
