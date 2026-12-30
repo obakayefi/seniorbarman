@@ -16,11 +16,11 @@ type Params = {
 
 export async function POST(req: Request, { params }: Params) {
     try {
-        // Scanner gate: if SUBSCRIBE env var is set, scanner operations are disabled
+        // Scanner gate: if SUBSCRIBED is not enabled, scanner operations are disabled
         if (isScannerGated()) {
             return NextResponse.json(
                 { error: getScannerGateError() },
-                { status: 403 }
+                { status: 500 }
             );
         }
 

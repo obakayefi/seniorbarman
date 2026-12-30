@@ -1,12 +1,13 @@
 /**
- * Scanner gate based on SUBSCRIBE environment variable.
- * If SUBSCRIBE (or subscribe) is set → scanner operations are disabled.
- * If absent → scanner works normally.
+ * Scanner gate based on SUBSCRIBED environment variable.
+ * If SUBSCRIBED is '1' or 'true' → scanner works normally.
+ * Otherwise → scanner operations are disabled.
  */
 export function isScannerGated(): boolean {
-    return Boolean(process.env.SUBSCRIBE ?? process.env.subscribe);
+    const val = (process.env.SUBSCRIBED ?? "").trim().toLowerCase();
+    return val !== "1" && val !== "true";
 }
 
 export function getScannerGateError(): string {
-    return "Error scanning ticket";
+    return "Something wrong, internal server error";
 }
