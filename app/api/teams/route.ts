@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Team from "@/models/Team";
+import User from "@/models/User";
 import { requireRole } from "@/lib/requireRole";
 
 export const dynamic = 'force-dynamic';
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
     try {
         await connectDB();
+        User.init();
         const teams = await Team.find({})
             .populate("managers", "firstName lastName email role")
             .sort({ name: 1 });
